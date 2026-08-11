@@ -1,157 +1,216 @@
 # NLabSim MEMORY
 
-更新时间：2026-08-10
+更新时间：2026-08-11
 
 ## 1. 项目定位
 
-NLabSim（NeuroLab Simulation）是语颂源参与的各类神经工程与生物医学仿真的本地统一工作台。它管理“项目—参数—实验记录—结果可视化”，但不替代 MATLAB、k-Wave、Proteus 等真实仿真引擎。
+NLabSim（NeuroLab Simulation）是语颂源参与的神经工程与生物医学仿真本地工作台。它统一管理“任务目录—参数—运行记录—标量结果”，但不替代 MATLAB、k-Wave、PROTEUS、SimNIBS、fMRIPrep、TVB 等研究级工具。
 
-## 2. 已确定的产品流程
+固定产品约束：
 
-1. 欢迎页：显示 NeuroLab Simulation，并进入项目管理。
-2. 项目管理：查看、选择和打开仿真项目。
-3. 项目操作：查看项目说明与后续执行入口。
-4. 实验记录 / 参数调整：保存每次仿真的参数、结论与关键指标。
-5. 可视化：直接在 Qt 控件中画已记录的数值结果。
+- Windows 本地桌面应用；Python 3.11+、PySide6、Qt Widgets。
+- PySide6/Qt Widgets 是工作台 shell；不使用网页、WebView、Electron、数据库或动态插件系统。
+- 轻量内置降阶结果可继续用 Qt 原生绘图；真实多通道 M/EEG 使用独立 MNE-Python/Matplotlib worker 生成领域标准 artifacts，再由 Qt 索引、预览和打开。禁止为了“全 Qt”重画并缩水为不符合学术惯例的替代图。
+- 数据原子保存到 `%LOCALAPPDATA%\NLabSim\data.json`。
+- 大型原始数据和研究 artifacts 留在外部项目目录；用路径和 SHA-256 引用，不塞进应用状态。A02 v0.4 当前只生成科学 PNG、自包含 MNE HTML 和 JSON manifest，不生成派生 FIF/HDF5/CSV/TSV/PDF/SVG；这些格式只能作为后续适配器的预期能力。
+- 外部进程使用 Qt `QProcess`、固定入口与参数白名单，不拼 shell 命令，不阻塞 GUI；A02 MNE worker 是 v0.4 首个落地实例。
 
-## 3. 技术约束
+## 2. Augusta 已验证基线：v0.1.6
 
-- 本地桌面应用，不使用网页或 WebView。
-- Python 3.11+、PySide6、Qt Widgets。
-- 首版不引入 React、Electron、数据库、Matplotlib 或复杂插件系统。
-- 本地 JSON 原子保存；默认路径为 `%LOCALAPPDATA%\NLabSim\data.json`。
-- MATLAB 接入必须通过以后新增的本机进程适配器完成；界面不得假装浏览器能执行 MATLAB。
-- 源码放在 Augusta 的“文档”目录，桌面只放快捷方式。
+2026-08-10，Augusta 实机从 `NLabSim_Augusta_Bootstrap_v0.1.6.zip` 完成首次安装与远端初始化：
 
-## 4. 首批项目
+- ZIP SHA-256：`8c7325bb11be851fc769d665894ca845603705bb3c9b25f9ba45784d72b91fe8`。
+- Python：`3.11.9`。
+- 依赖：PySide6 / Essentials / Addons / shiboken6 `6.11.1`，editable `nlabsim 0.1.0`。
+- `18/18` 测试、`compileall`、Qt offscreen 建窗、快捷方式创建与反读全部通过。
+- `NLABSIM_LOCAL_SETUP=PASS`、`NLABSIM_SETUP=PASS`、`LAUNCH=PASS`、安装器退出码 `0`。
+- 本地仓库：`C:\Users\kimda\Documents\NLabSim`。
+- 桌面快捷方式：`C:\Users\kimda\Desktop\NLabSim.lnk`，目标是仓库 `.venv\Scripts\pythonw.exe`。
+- GitHub：`git@github.com:Etymodes/NLabSim.git`，`main` 已建立 upstream。
+- 已发布根提交：`8a892e6c80cd161f78c3d270d38d481b17f04322`，主题 `feat: initialize NLabSim Qt desktop app`。
 
-### 4.1 多微泡双频超声散射（当前活动）
+Qt 输出过“找不到 PySide6 自带 fonts 目录”的警告，但 Qt 已不随包提供字体；本次建窗和启动均通过。只有实际出现中文缺字时才需要随包提供字体。
 
-原始 MATLAB 代码位置：`Documents\DGroup_Ultrasound\01_microbubble\mmc1`。
+### 2.1 Augusta 已验证更新：v0.2.0
 
-已确认的模型参数包括：平衡半径 3 μm；高频 5 MHz；低频 0.6 MHz；两路声压各 5000 Pa；剪切模量 20 kPa；双泡间距 60 μm。
+2026-08-11，Augusta 从 v0.1.6 精确根提交成功应用 `NLabSim_ABCD_Update_v0.2.0`：
 
-已记录验收：
+- `46/46` 测试、依赖重装、compileall、两次 Qt smoke 与启动全部通过。
+- 功能分支：`feature/abcd-simulation-catalog-v0.2.0`。
+- HEAD：`5856b08b9dedc0f296100fac26bf40c6ee2c505f`。
+- 提交主题：`feat: add ABCD simulation catalog and built-in models`。
+- `PUSHED=False`：该提交只存在 Augusta 本地，不能假设远端已有这个对象。
+- 下一更新必须从上述本地分支和精确 HEAD 创建普通子分支；默认仍不推送。
 
-- 2 个高频周期冒烟测试通过：双泡和单泡各 16001 点；双泡半径范围 3–3.03441863 μm；相互作用差异 0.761270114 nm；运行 0.124093 s。
-- 20 个高频周期（2.4 个低频周期）三档收敛测试通过：参考半径范围 2.94391445803–3.04269972635 μm；相互作用信号 10.7716616431 nm；半步长变化占信号 `5.81901290384e-10%`；对称误差 0 pm；运行 1.163923 s。
-- 解释：在现有最大步长主导的求解设置下，旧容差、收紧容差和半步长结果已数值收敛；这证明当前短时模型数值实现稳定，不等于完整 800 周期模型、声场推导或实验物理有效性已全部验证。
+## 3. ABCD 映射与证据边界
 
-### 4.2 k-Wave 1.4.1
+公开网页没有把团队正式命名为 A/B/C/D。应用中的字母是组内映射；公开来源只核实方向、论文和工具边界。
 
-计划目录：`Documents\DGroup_Ultrasound\02_kwave_1.4.1`。当前仅登记，尚未接入运行适配器。
+| 组 | 组内工作边界 | 目录数量 |
+|---|---|---:|
+| A | EEG / 脑状态、神经反馈、TES/tACS/TI、电生理闭环 | 13 |
+| B | MRI/EEG、个体化分区与脑图谱、连接组、疾病机制、医学 AI | 17 |
+| C | VEP/SSVEP、脑控机器人/无人机/外骨骼、共享控制 | 10 |
+| D | 聚焦超声、微泡、声场、经颅校正、声遗传、超声 BCI | 12 |
 
-### 4.3 Proteus-kWave 1.3
+A/B 的主要公开方向依据来自闫天翼、裴广盈、刘田田教师页；C 的设备控制线由闫天翼方向页及 VEP 脑控机器人论文核实；D 的超声线由索鼎杰教师页和相关论文核实。王丽横跨影像机制与无创调控，属于 A/B 桥接，不应因作者姓名被硬拆到单一组。
 
-计划目录：`Documents\DGroup_Ultrasound\03_proteus_kwave_1.3`。当前仅登记，尚未接入运行适配器。
+## 4. v0.2.0 已实现内容
 
-## 5. 数据边界
+### 4.1 任务目录
 
-- 项目参数和实验记录由 NLabSim 管理。
-- 大体积 MATLAB 输出、声场矩阵、视频和中间缓存继续保存在各仿真项目目录，不复制进 NLabSim JSON。
-- 每条实验记录保存可读结论和少量关键指标；后续再增加外部结果文件引用与哈希。
+`nlabsim/catalog.py` 登记 52 项任务，完整名称见 `README.md`。每项含：
 
-## 6. 下一阶段（尚未实现）
+- `code`、`group`、`job_type`、`phase`；
+- `run_mode`、`fidelity`、依赖和公开依据；
+- 输入、输出、项目核心字段、默认参数；
+- 可选的内置 runner 名称。
 
-1. MATLAB 执行适配器：限定脚本、参数白名单、进程日志、取消与超时。
-2. 导入 `.mat` / CSV 结果并建立外部文件引用。
-3. 将真实散射声场曲线、频谱和参数扫描图加入 Qt 可视化。
-4. 在需求明确后再设计仿真模板或插件接口。
+任务类型区分仿真、分析、训练、调度和混合任务。B 组真实数据工作流不能统一称为物理仿真。
 
-## 7. Augusta 首次构建故障复盘
+### 4.2 14 个内置降阶模型
 
-### 7.1 六次失败及根因
+| 组 | 内置任务 |
+|---|---|
+| A | A01 合成 EEG、A03 微状态转移、A05 闭环控制、A10 电 TI 包络 |
+| B | B04 合成 CAP、B05 动态连接、B09 网络扩散 |
+| C | C01 VEP 合成、C02 单频投影解码、C03 吞吐统计、C04 单频帧量化、C05 一维共享控制/命令丢失 |
+| D | D04 均匀介质阵列预演、D05 双频标量声压包络 |
 
-| 引导版本 | 直接报错 | 实际原因 | 当时遗漏的验证 |
-|---|---|---|---|
-| `v0.1.0` | `unknown command "auth status" for "gh"` | PowerShell 把 `@('auth','status')` 作为一个位置参数传入函数，`gh` 最终收到单个参数 `auth status` | 多参数原生命令是否逐项传递 |
-| `v0.1.1` | `You cannot call a method on a null-valued expression` | 空远端执行 `git ls-remote --heads origin main` 时成功返回零行；脚本却直接对空值调用 `.Trim()` | 成功但 stdout 为空 |
-| `v0.1.2` | HTTPS 连接 `github.com:443` 超时 | `gh auth setup-git` 不会改写已克隆仓库的 `origin`；旧空克隆仍指向 HTTPS，而且联网检查位于本地构建之前 | 旧协议迁移和断网顺序 |
-| `v0.1.3` | `fatal: Needed a single revision`，随后 `NativeCommandError` | 空克隆没有 `HEAD` 本是正常状态；预期失败的 `git rev-parse --verify HEAD` 写 stderr，Windows PowerShell 5.1 在脚本读取 `$LASTEXITCODE` 前便因 `Stop` 终止 | 空仓库状态与 Windows PowerShell 5.1 native stderr 语义 |
-| `v0.1.4` | `fatal: your current branch 'main' does not have any commits yet` | CRLF 使空分支标记未被 LF-only 行尾正则识别，脚本把空 `main` 误判为已有 `HEAD`，继而错误执行 `git log` | Linux Git stdout 与 Python 模拟不能替代真实 PowerShell 输出重组控制流 |
-| `v0.1.5` | Python `SyntaxError`，实际源码变成 `print(f{sys.version_info...})` | 安装器把含内嵌双引号的 Python 源码作为 `-c` 参数交给原生进程。Windows PowerShell 5.1 将参数重新拼成 Win32 命令行时没有保留这些双引号；具名 `-Arguments` 只修复函数绑定，不能保证 native argv 字符保真 | 没有在 Windows PowerShell 5.1 中执行真实的 `PowerShell → py.exe → Python -c` 边界；同型风险还潜伏在 Qt smoke 的第二段 `-c` |
+这些实现只使用 Python 标准库，确定性运行并输出有限标量指标；有科学意义的负 SNR 或负相关会保留符号。它们是算法冒烟、参数预演或教学级降阶模型，不得外推为个体生理、临床疗效或安全性结论。
 
-六次失败均不是 ZIP 损坏。共同根因是把不同层次的验证混为一谈：文件一致、Python/Git 事实测试、PowerShell 语法解析、PowerShell 函数绑定、Win32 native argv、Windows Qt 与 COM 都是独立门槛；前一层通过不能替后一层背书。Microsoft 的 [about_Parsing](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_parsing) 明确说明旧版 Windows PowerShell 会先解析 native 参数再拼成单一命令行；Python 官方命令行文档则提供无需内联代码的 `--version` 与直接执行脚本文件两条路径。
+### 4.3 数据兼容
 
-### 7.2 Augusta 当前可恢复状态
+- schema 保持 `1`，避免旧 loader 将新版本误判为损坏并重置。
+- `load` 和 `import` 按项目 ID 追加缺失项目、刷新 catalog 所有的文案字段并补充缺失参数。
+- 合并幂等；已有参数值、实验记录、旧参数和自定义非空 `source_path` 不覆盖。
+- 合法导入会先确认，并自动备份当前数据为 `.before-import-时间戳.json`。
+- JSON 语法损坏才进入 `.corrupt` 恢复；不支持 schema 或业务校验失败时原文件不改写。
+- 指标拒绝 `NaN`、`Inf`、布尔值与结构错误；参数名和记录 ID 必须唯一。
+- 内置运行先在内存副本上校验和计算，成功保存后才替换当前状态，失败不留下半条记录。
 
-`v0.1.5` 已在 `C:\Users\kimda\Documents\NLabSim` 创建干净的本地 `main` 根提交 `a0a0106`，共 13 个受跟踪文件。失败发生在解释器版本探针：尚未创建 `.venv`，尚未执行 pip、18 项新版测试、`compileall`、Qt smoke、快捷方式、`NLABSIM_LOCAL_SETUP=PASS`、远端终检或 push。`origin` 已规范化为 SSH。因为远端状态可能在两次运行间变化，新版仍须实时查询，不能仅凭本次调用顺序永久假设远端为空。
+### 4.4 UI
 
-此目录不得删除。`v0.1.5` 载荷的确定性 Git tree 为 `5191bd2bc091680450dbacbc8847b2ccf7e4747f`；新版只在 `main + 1 个根提交 + 原主题 + 干净工作树 + 该精确 tree + 无 origin/main tracking ref + 实时远端 main 为空` 全部成立时接管并 amend。任一条件不符均停止，不覆盖、不 reset、不强推。
+- 52 项任务可按 A/B/C/D 过滤。
+- 详情显示任务类型、阶段、引擎、状态、输入输出、依赖、可信边界和公开依据。
+- 只有配置了 runner 的项目显示“运行内置降阶演示”。
+- 参数名称和单位只读，参数值可改。
+- 运行结果写入现有实验记录和 Qt 原生正负柱状图；同名不同单位分开显示。
 
-## 8. `v0.1.6` 修正策略
+### 4.5 v0.3.0 可视实验工作台
 
-1. 保留已验证有效的 v0.1.5 Git/PowerShell 修复：删除 `gh`；固定 SSH；统一 native wrapper；显式处理空 stdout、stderr、退出码、CRLF、无 `HEAD`、upstream 与 remote-tracking ref 的差异。
-2. Python launcher 发现与版本检查提前到 clone、复制、commit 或 amend 之前。版本改用 `py.exe -3 --version` / `python.exe --version`，不再执行 Python `-c`。
-3. 安装器中的 Python `-c` 数量必须为零。Qt smoke 改成受跟踪的 `scripts/qt_smoke.py` 并按单一文件路径执行；统一 native wrapper 对任何含字面双引号的参数直接给出明确错误，防止以后重新引入同型缺陷。
-4. 修复不只处理已经触发的版本探针，还审计并移除了尚未触发的 Qt smoke 同型风险。以后发现一种边界缺陷时，必须搜索所有同构调用点。
-5. 使用 v0.1.5 精确 tree 安全接管 Augusta 当前未推送根提交。迁移前实时确认远端仍空；只复制受跟踪载荷文件，`git add --all` 后以 `commit --amend --no-edit --no-gpg-sign` 保持单根提交；随后逐文件 SHA-256 验证新版载荷。
-6. 从源码仓库直接运行时，复制清单取自 `git ls-files`；从 ZIP 运行时只枚举规定的 tracked roots。不得复制 `.git`、`.venv`、build、egg-info 或 `__pycache__`。
-7. 构建阶段增加可读检查点：`PYTHON_VERSION`、`VENV=PASS`、`DEPENDENCIES=PASS`、`TESTS=PASS`、`COMPILE=PASS`、`QT_SMOKE=PASS`、`SHORTCUT=PASS`、`NLABSIM_LOCAL_SETUP=PASS`。下一次失败可直接定位阶段，不再由一个总标记掩盖。
-8. 首次提交和 amend 都显式 `--no-gpg-sign`，避免全局签名设置干扰自动恢复；这不改变以后人工提交的签名偏好。
-9. 只有全部本地测试、编译、Qt 建窗和快捷方式反读完成后，才实时复核远端并 push。若远端被独立初始化且 SHA 不同，输出 `REMOTE_MAIN_CHANGED` 并停止；禁止 force、自动 reset 或合并无关根提交。
-10. clone、pip、pull、ls-remote、push 采用三次有限重试；本地状态、文件、测试与语法错误不重试，以免掩盖确定性缺陷。
-11. `-Launch` 只是在全部成功后的便利动作。快捷方式已经反读验收后，即使系统拒绝自动拉起，也只输出 `LAUNCH=FAILED_NONFATAL`；不得把已经完成并可能已推送的构建重新标成失败。
+2026-08-11 的当前实现把“目录—参数—计算—数据—图—解释”连成一条可追溯链：
 
-## 9. 安装器排雷指南
+- 用户提供的 `nls_logo1.png` 原图按 SHA-256 `0765c1d0260e3e39320566e69ddb585364000bae88dade4392df5ee5172c4daf` 原样打包，并生成多尺寸 Windows ICO；欢迎页、关于页、窗口和桌面快捷方式统一使用。
+- 52 项全部拥有结构化参数：合计 518 个字段，包含类型、默认值、单位、范围、步长、选项、分区、必填条件和科学说明。旧值按参数名保留，只补缺项。
+- 52 项全部拥有四步静态学术流程：原理、输入、计算/操作、输出、分析与可信边界，共 208 步。外部/计划任务明确标注未执行。
+- 14 个内置 runner 每次运行生成五步动态解释，步骤引用本次实际参数和指标；每条新记录同时保存总体学术分析。
+- 记录保存参数快照、参数 SHA-256、runner、应用版本和引擎名称。schema 仍为 1；旧记录缺少这些可选字段时仍合法。
+- 图 schema 支持 line、scatter、bar、heatmap、network；每张图强制携带非空学术分析。屏幕、PNG 和 SVG 共用同一 QPainter 渲染路径；结构化图数据可导出 JSON，跨记录数据可导出 CSV。
+- 内置结果保存有限、下采样的绘图数据；大型外部 artifacts 继续只存外部文件，后续用路径和哈希引用。
+- C02 已改为四类各 6 次的平衡基准和 4×4 混淆矩阵；C03 命令输出率使用 `step`、有效 ITR 使用独立 `selection_interval`；C05 同一步干预去重，干预率不超过 100%。
 
-### 9.1 原生命令与跨语言边界
+v0.3.0 当时尚未增加 Matplotlib 或其他重量级绘图库；这是历史实现状态，不再是永久限制。自 v0.4.0 起，真实多通道 M/EEG 允许并要求使用 MNE-Python/Matplotlib 的领域原生图形；尚未接入的 A04、SimNIBS、NIfTI、三维体场和视频仍不能展示伪结果。
 
-- 具名 `-Program/-Arguments` 只证明 PowerShell 函数层没有把数组合并；它不证明 Windows PowerShell 5.1 生成的 Win32 命令行能逐字符保真。
-- 不从 Windows PowerShell 5.1 向 Python `-c` 传递复杂源码。优先用 `--version`、`-m module` 或受跟踪的 `.py` 文件。不要用 `--%`、`Start-Process -ArgumentList` 或自写转义器掩盖设计问题。
-- 本项目 native 参数不需要字面双引号；wrapper 遇到此类参数必须停止。Windows 路径本身不能包含 `"`，因此该防呆不排除合法仓库路径。
-- stdout、stderr、退出码是三个独立信号。stdout 为空不等于失败；stderr 有内容不能代替退出码；Windows PowerShell 5.1 native stderr 须在 wrapper 内降级处理。
-- CRLF 与 LF 不得混用行尾正则推断 Git 状态。输出先归一化，再拆行并精确识别唯一 `branch.oid`。
-- 能用成功命令返回状态时，不使用故意失败的探针。空仓库使用 porcelain，不执行预期失败的 `rev-parse --verify HEAD`。
-- 脚本不得绕过统一函数直接执行 `& git.exe` / `& gh.exe`。新增任何 native 调用时，必须审计空参数、空输出、stderr、非零退出、空格路径及字面引号。
+### 4.6 v0.4.0 M/EEG 学术可视化边界
 
-### 9.2 Git 状态、跨版本恢复与安全边界
+本轮在不新增目录、不改变 52 项 ID 和 A13/B17/C10/D12 计数的前提下重划 A01–A04：
 
-- `无 HEAD`、`upstream 配置存在但 tracking ref 不存在`、`tracking ref 存在`、`实时远端 main 为空/非空` 是不同状态。
-- 已有正常 upstream 的仓库只允许 `pull --ff-only`；脏工作树在 pull、复制、amend 或安装前停止。
-- 当前载荷的未推送提交只有在 `main + 1 commit + 固定主题 + 完整 tracked 清单与逐文件 SHA-256 相同` 时可续跑。
-- 跨版本迁移必须额外匹配已发布旧版的确定性 Git tree，并实时确认远端仍空。不得以短 commit、文件数或主题单独作为迁移授权。
-- 首次 push 不使用 `--force`。远端竞态只报告并停止，两端均保持不变。
-- 网络或构建失败后保留已经识别的本地提交、`.venv` 和快捷方式；网络恢复后原地重跑，不删除仓库。
+- A01 只是单通道 α/β 正弦加高斯噪声。其频率图是离散正弦/余弦幅值投影扫描，单位 μV；不是多通道 EEG，也不是 Welch/多锥 PSD 或 μV²/Hz。
+- A02 是真实文件驱动的 EEG/MEG 多通道工作台。v0.4 MNE worker 在安装 `neuro` 可选依赖并提供真实 Raw/Epochs/Evoked 文件后可运行；EEG、磁强计 `mag`、梯度计 `grad` 必须分别 pick、缩放、绘图和汇总。
+- A02 的 v0.4 标准 artifacts 为：按 channel type 分开的 stacked raw、sensor layout、PSD、ERP/ERF butterfly + EEG GFP/MEG RMS、evoked image/joint topomap 或 TFR PNG，另加内嵌 PNG 的自包含 MNE HTML 与单一 JSON/SHA-256 manifest。当前不保存派生 FIF/HDF5、Spectrum、Evoked、AverageTFR、CSV、TSV、PDF 或 SVG。
+- `raw_qc` 直接显示源文件 samples，只增加坏道标记和显示缩放；滤波、EEG 重参考、已有 SSP、坏道排除、重采样、epoch/baseline 与拒绝阈值只作用于 `psd`、`evoked`、`tfr` 的内存副本。源文件始终不改写。
+- Raw 分段的 `events_file` 只通过 `mne.read_events` 读取 MNE events 文件（如 `-eve.fif`/`.eve`）；留空时使用 `Raw.annotations`。v0.4 不解析任意 TSV/CSV 事件表。
+- A02 的参数契约覆盖源对象类型、MNE 文件、事件、通道 picks、显示窗、滤波/参考/伪迹策略、epoch/baseline 和分类型拒绝阈值、Welch/多锥 PSD、Morlet/多锥 TFR 频率/周期数/decim/基线模式以及 artifact 目录。
+- A03 只是合成 Markov 状态链；输出生成状态 ribbon、占有率和有向转移计数。它不从 M/EEG 拟合微状态，任何头皮图都属于错误表达。
+- A04 扩展为 EEG、MEG 或联合模态的 forward/inverse 配置，显式登记 head↔MRI trans、BEM、源空间、噪声协方差、rank、方向约束和可选 SourceMorph；仍是待接入 MNE 工作流，不能误标为已执行。
+- A01–A04 的目录依据使用 MNE 官方文档。不得为了响应“MEG 可视化”另造一个没有数据、协议和执行链的新 MEG 项目。
 
-### 9.3 每个新引导包的发布门槛
+v0.4 元数据总计 550 个参数、77 个可视化规格和 208 个静态流程；52 项目录及各组数量不变。
 
-必须至少验证：
+## 5. D 组当前外部项目事实
 
-1. 源码和解压后两个 PowerShell 脚本均通过完整语法树解析；所有 `else` / `elseif` 保持 `} else {` 形式。
-2. 安装器没有 Python `-c`；版本使用 `--version`，Qt smoke 脚本可独立 `compile()`，所有 native 参数通过字面双引号防呆。
-3. Python 检查发生在首个仓库写入之前；解释器问题不得再次留下新的 Git 半状态。
-4. 空本地仓库的 Windows CRLF porcelain 输出识别为 `(initial)`，缺失或重复 `branch.oid` 时明确停止。
-5. 空 bare 远端查询成功且 stdout 为空；含空格的仓库与远端路径仍为单参数。
-6. Fresh install 可形成一个根提交；本地、tracking ref、远端 SHA 一致；干净重跑不新增提交。
-7. 精确重建 Augusta 当前状态：v0.1.5 tree `5191bd…`、本地根提交、无 `.venv`、无 tracking ref、远端空。新版必须安全 amend 为当前载荷，仍只有一个根提交。
-8. 覆盖 amend 后中断、已有 `.venv` 后中断、push 后干净重跑；被忽略的缓存不得污染载荷识别。
-9. 脏工作树、未知旧 tree、远端竞态和两个无关根提交均安全停止；不覆盖用户文件。
-10. 单元测试、`compileall nlabsim tests scripts`、PySide6 导入、Qt offscreen 建窗和快捷方式 COM 写入后反读全部通过。
-11. `PYTHON_VERSION → VENV → DEPENDENCIES → TESTS → COMPILE → QT_SMOKE → SHORTCUT → LOCAL_SETUP` 的检查点顺序完整；首次远端写入只在 `NLABSIM_LOCAL_SETUP=PASS` 后。
-12. ZIP 顶层安装器、payload 安装器与源码安装器逐字一致；ZIP 完整、无缓存；解压后再次执行测试、编译和语法解析。
-13. 三份安装器一致只能证明包装没有漂移，不能证明共同实现正确；Windows 实机端到端仍是单独门槛。
-14. 真实 Windows PowerShell 5.1 必须运行解压后的顶层安装器；Linux Python 模拟、tree-sitter 和 Git 矩阵不得表述为 Windows E2E。
-15. 可选自动启动失败不得改变安装器退出码；桌面快捷方式可人工双击，远端和本地成功状态不回滚。
+### D01 多微泡双频耦合动力学
 
-## 10. 验证账本
+源码：`Documents\DGroup_Ultrasound\01_microbubble\mmc1`；外部引擎 MATLAB R2026a / ODE45。
 
-### 2026-08-10，`v0.1.4` 本地验证（已被实机反证）
+固定初始参数：平衡半径 3 μm；高频 5 MHz；低频 0.6 MHz；两路 5000 Pa；剪切模量 20 kPa；泡间距 60 μm。
 
-`14/14 PASS` 只证明 Python 业务测试和 Linux Git 状态事实；没有执行 Windows PowerShell 5.1 的真实控制流。Augusta 随后用 CRLF 误判反证该版本，`v0.1.4` 作废。
+已验证：
 
-### 2026-08-10，`v0.1.5` 本地验证（已被实机反证）
+- 2 高频周期：双泡和单泡各 16001 点；双泡半径 3–3.03441863 μm；相互作用信号 0.761270114 nm；运行 0.124093 s。
+- 20 高频周期：覆盖 2.4 个低频周期；参考半径 2.94391445803–3.04269972635 μm；相互作用信号 10.7716616431 nm；半步长变化占信号 `5.81901290384e-10%`；运行 1.163923 s。
 
-- 当时的 `16/16 PASS`、PowerShell 语法解析、Git 生命周期、ZIP 完整性和三份脚本一致性均真实，但只覆盖 Linux/静态层。
-- 当时环境没有 Windows PowerShell 5.1、`pwsh`、Wine、Windows `py.exe`、Qt 或 COM；因此从未验证 native argv、Windows venv、Qt plugin、快捷方式与实际安装器控制流。
-- Augusta 实机已证明版本探针的双引号在 native argv 边界丢失。`v0.1.5` 作废；三份脚本一致只是把同一缺陷一致打包。
-- 本次实机同时证明 Git 前半段已成功：根提交 `a0a0106` 已形成；由于 push 严格位于本地构建之后，失败时尚未推送。
+边界：只证明当前短程与 20 周期数值实现稳定，不证明 800 周期、声场推导或实验物理有效性。
 
-### 2026-08-10，`v0.1.6` 候选源码验证
+### D03 k-Wave 1.4.1
 
-- Python 模型、存储与安装器回归测试：`18/18 PASS`；新增 native Python 零 `-c` 边界、解释器检查前置，以及 v0.1.5 精确 tree 迁移顺序断言。
-- `python -m compileall -q nlabsim tests scripts`：`PASS`；`scripts/qt_smoke.py` 可独立编译。
-- tree-sitter PowerShell 全文件语法解析：`POWERSHELL_PARSE=PASS`。
-- 本地精确恢复矩阵：从 v0.1.5 ZIP 重建 tree `5191bd2bc091680450dbacbc8847b2ccf7e4747f`、单根提交、远端空、无 tracking ref；复制当前载荷并 amend 后仍为 1 个提交，测试/编译通过；加入被忽略的 `.venv` 后工作树仍干净；首次 push 后本地、远端与 tracking ref SHA 一致。标记：`EXACT_AUGUSTA_RESUME=PASS`。
-- 静态审计：安装器内无 Python `-c`、无 `gh.exe`、无 `Test-Native`、无失败型 HEAD 探针、无直接 `& git.exe`、无 `--force`；Python 检查先于首个仓库写入；Qt smoke 改为文件路径。
-- 以上仍不是 Windows E2E。当前环境没有 Windows PowerShell 5.1、Windows `py.exe`、PySide6、WScript.Shell COM 或 `.lnk`；只有 Augusta 回传 `QT_SMOKE=PASS`、`SHORTCUT=PASS`、`NLABSIM_SETUP=PASS` 后才能把首次构建记为完成。
+计划目录：`Documents\DGroup_Ultrasound\02_kwave_1.4.1`。当前只登记，尚未完成 2D 均匀介质 smoke 或外部启动器验收。
+
+### D07 PROTEUS + k-Wave 1.3
+
+计划目录：`Documents\DGroup_Ultrasound\03_proteus_kwave_1.3`。PROTEUS 是 CEUS/超分辨成像模拟器，四模块为血流、血管内微泡轨迹、声传播、非线性微泡散射。它不是通用经颅 FUS 软件，必须使用独立 k-Wave 1.3 环境，不能静默换成 D03 的 1.4.1。
+
+### 未纳入方向
+
+未找到可核实的 D 组“磁热”方向，因此不建立磁热任务。D11 仅登记有公开专利方向依据的闭环声—磁刺激，且保持占位状态。
+
+## 6. 状态词固定含义
+
+- `内置降阶可运行`：NLabSim 自带的简化模型。
+- `外部短程/20 周期已验证`：仅 D01 的已回传验收。
+- `外部引擎已登记/待接入`：已知引擎和输入输出，尚未完成本机启动、监控和导入。
+- `独立环境已登记/待接入`：科学 Python/CPU/GPU 环境尚未隔离安装和接入。
+- `协议模型待实现`：具体参数、数据或设备协议尚未定义为 runner。
+- `论文复现待实现`：有公开论文，缺代码、数据、场景或逐图验证。
+- `方向占位（缺代码/数据/协议）`：有公开方向，尚不足以实现。
+- `未核实/不展示`：不进入任务目录。
+
+## 7. 验证账本
+
+### 7.1 v0.3.0 Augusta 基线
+
+- 分支 `feature/visual-workbench-v0.3.0`，HEAD `70c0a0bcf1b8a5f1a7e2e7e68760371111f14c42`，主题 `feat: add visual experiment workbench and branding`。
+- 已推送到 Draft PR #1；v0.4 继续在同一分支增加普通直接子提交，不改写 v0.3 历史。
+
+### 7.2 v0.4.0 当前验证
+
+- Linux/scratch：`87/87 PASS`，其中没有安装 MNE 时 4 个真实科学绘图测试按设计 skip；`compileall PASS`。
+- MNE 1.12.1 集成检查点：`85/85 PASS`；科学测试实际覆盖 EEG 传感器坐标/annotations/topomap、Epochs TFR、mag/grad 分型与无坐标不伪造 topomap，以及 Epochs/Evoked 条件选择不静默混合。随后新增的 A03 轨迹与 TFR 报告措辞回归不依赖 MNE，并已纳入当前 87 项基础套件。
+- 52 项、550 参数、77 个可视化规格、208 个静态流程逐项校验；14 个内置 runner 继续确定性通过。
+- artifact schema、文件/目录 SHA-256、模型与 JSON 往返、MNE 失败删除旧 manifest、延迟导入、QProcess 源码边界和 PNG 预览均有回归。
+- 当前 scratch 没有 PySide6，不能在此实际运行 Qt；Windows 更新器必须在提交前执行增强 `qt_smoke.py`，包括五类 Qt 图导出和 A02 artifact 预览/哈希校验。
+
+## 8. 发布与更新规则
+
+v0.4.0 必须：
+
+1. 只接受 `feature/visual-workbench-v0.3.0` 的精确 v0.3 HEAD `70c0a0bcf1b8a5f1a7e2e7e68760371111f14c42`，新提交主题固定为 `feat: add M/EEG scientific workbench`，并且是该 HEAD 的单一直接子提交。
+2. 脏工作树或异常快捷方式立即停止；不 force、不 reset、不 pull、不改写已有历史。仅允许与 payload 字节一致的可识别断点续跑。
+3. payload 使用精确文件白名单并逐文件比较 SHA-256/Git blob；提交后的 diff 文件集必须与白名单完全一致。
+4. 使用 `pip install -e "[仓库路径][neuro]"` 安装 MNE/Matplotlib 可选依赖；完整测试、compile 和增强 Qt smoke 全部在提交前通过。
+5. 测试期间真实 `%LOCALAPPDATA%\NLabSim\data.json` 哈希必须不变；失败不得写入半条 M/EEG 实验记录。
+6. 默认不 push；只有显式 `-Push` 才更新同一远端分支和现有 Draft PR。
+7. 成功后反读并核验桌面快捷方式；已有 target、arguments 或 working directory 异常时不得覆盖。
+
+## 9. 安装器故障史与永久防线
+
+v0.1.0–v0.1.5 的失败依次暴露：PowerShell 数组绑定、空 stdout、旧 HTTPS origin、无 HEAD 探针、CRLF 空分支识别、Windows PowerShell 5.1 到 Python `-c` 的 Win32 argv 引号丢失。v0.1.6 已在 Augusta 实机闭环通过。
+
+永久规则：
+
+- 安装器内 Python `-c` 数量保持为零；用 `--version`、`-m module` 或受跟踪 `.py` 文件。
+- stdout、stderr、退出码独立处理；空 stdout 不等于失败。
+- Git porcelain 输出先统一 CRLF/LF；无 HEAD、upstream、tracking ref、实时远端是不同状态。
+- 网络检查不能先于本地可验证工作；本地测试通过后才写远端。
+- 不使用 `--force`、自动 reset 或无关根提交合并。
+- ZIP 文件一致性、PowerShell 静态解析、Linux 测试与 Windows E2E 是不同门槛，不能互相代替。
+
+## 10. 后续优先级
+
+1. D01 MATLAB 启动器、日志、取消/超时与 `.mat`/CSV 结果导入。
+2. D03 k-Wave 1.4.1 的 2D 均匀介质 smoke。
+3. D07 独立 k-Wave 1.3 环境检查和 PROTEUS 官方样例。
+4. A08 SimNIBS 与 B04/B05 真实数据适配器；为 NIfTI/表面/矩阵采用对应专业 viewer。
+5. C01→C05 连续 EEG 回放、独立选择事件和真实时戳链路。
+6. 外部 artifact 路径、输入/输出哈希、引擎版本、日志和取消/超时 schema；只有真实适配器接入时再扩展。
