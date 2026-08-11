@@ -1,6 +1,6 @@
 # NLabSim MEMORY
 
-更新时间：2026-08-10
+更新时间：2026-08-11
 
 ## 1. 项目定位
 
@@ -29,6 +29,17 @@ NLabSim（NeuroLab Simulation）是语颂源参与的神经工程与生物医学
 - 已发布根提交：`8a892e6c80cd161f78c3d270d38d481b17f04322`，主题 `feat: initialize NLabSim Qt desktop app`。
 
 Qt 输出过“找不到 PySide6 自带 fonts 目录”的警告，但 Qt 已不随包提供字体；本次建窗和启动均通过。只有实际出现中文缺字时才需要随包提供字体。
+
+### 2.1 Augusta 已验证更新：v0.2.0
+
+2026-08-11，Augusta 从 v0.1.6 精确根提交成功应用 `NLabSim_ABCD_Update_v0.2.0`：
+
+- `46/46` 测试、依赖重装、compileall、两次 Qt smoke 与启动全部通过。
+- 功能分支：`feature/abcd-simulation-catalog-v0.2.0`。
+- HEAD：`5856b08b9dedc0f296100fac26bf40c6ee2c505f`。
+- 提交主题：`feat: add ABCD simulation catalog and built-in models`。
+- `PUSHED=False`：该提交只存在 Augusta 本地，不能假设远端已有这个对象。
+- 下一更新必须从上述本地分支和精确 HEAD 创建普通子分支；默认仍不推送。
 
 ## 3. ABCD 映射与证据边界
 
@@ -85,6 +96,21 @@ A/B 的主要公开方向依据来自闫天翼、裴广盈、刘田田教师页�
 - 参数名称和单位只读，参数值可改。
 - 运行结果写入现有实验记录和 Qt 原生正负柱状图；同名不同单位分开显示。
 
+### 4.5 v0.3.0 可视实验工作台
+
+2026-08-11 的当前实现把“目录—参数—计算—数据—图—解释”连成一条可追溯链：
+
+- 用户提供的 `nls_logo1.png` 原图按 SHA-256 `0765c1d0260e3e39320566e69ddb585364000bae88dade4392df5ee5172c4daf` 原样打包，并生成多尺寸 Windows ICO；欢迎页、关于页、窗口和桌面快捷方式统一使用。
+- 52 项全部拥有结构化参数：合计 518 个字段，包含类型、默认值、单位、范围、步长、选项、分区、必填条件和科学说明。旧值按参数名保留，只补缺项。
+- 52 项全部拥有四步静态学术流程：原理、输入、计算/操作、输出、分析与可信边界，共 208 步。外部/计划任务明确标注未执行。
+- 14 个内置 runner 每次运行生成五步动态解释，步骤引用本次实际参数和指标；每条新记录同时保存总体学术分析。
+- 记录保存参数快照、参数 SHA-256、runner、应用版本和引擎名称。schema 仍为 1；旧记录缺少这些可选字段时仍合法。
+- 图 schema 支持 line、scatter、bar、heatmap、network；每张图强制携带非空学术分析。屏幕、PNG 和 SVG 共用同一 QPainter 渲染路径；结构化图数据可导出 JSON，跨记录数据可导出 CSV。
+- 内置结果保存有限、下采样的绘图数据；大型外部 artifacts 继续只存外部文件，后续用路径和哈希引用。
+- C02 已改为四类各 6 次的平衡基准和 4×4 混淆矩阵；C03 命令输出率使用 `step`、有效 ITR 使用独立 `selection_interval`；C05 同一步干预去重，干预率不超过 100%。
+
+当前未增加 Matplotlib 或其他重量级绘图库。MNE、SimNIBS、NIfTI、三维体场、视频等专门视图应随真实外部适配器一起加入，不能先展示伪结果。
+
 ## 5. D 组当前外部项目事实
 
 ### D01 多微泡双频耦合动力学
@@ -123,29 +149,31 @@ A/B 的主要公开方向依据来自闫天翼、裴广盈、刘田田教师页�
 - `方向占位（缺代码/数据/协议）`：有公开方向，尚不足以实现。
 - `未核实/不展示`：不进入任务目录。
 
-## 7. v0.2.0 验证账本
+## 7. v0.3.0 验证账本
 
 当前 Linux/scratch 验证：
 
-- 单元与回归测试：`46/46 PASS`。
+- 单元与回归测试：`64/64 PASS`。
 - `python -m compileall -q nlabsim tests scripts`：`PASS`。
-- 14 个 runner 均以默认参数运行两次，结果完全确定且指标有限。
-- catalog ID 唯一，计数固定为 A13 / B17 / C10 / D12。
-- 旧数据 load/import 合并、幂等和保留用户值已覆盖。
-- 外部项目拒绝走内置 runner；错误单位、非有限参数、Nyquist、相位、转换率和工作量边界已覆盖。
+- 52 项、518 参数、68 个可视化规格、208 个静态流程逐项校验。
+- 14 个 runner 均以真实默认参数运行，结果完全确定，且每次含有限指标、非空图分析、总体分析、5 个动态步骤和来源哈希。
+- C02 平衡类别、C03 独立选择周期、C05 干预上限均有专项回归。
+- Logo 原文件哈希、ICO 多尺寸头和 Python 包资产声明均有测试。
+- 旧数据 load/import 合并、幂等和保留用户值继续覆盖。
 
-当前环境没有 PySide6，因此增强后的 Qt smoke 尚未在此环境执行。下一次 Augusta 验收必须确认：52 项目录、四组过滤、A10 运行、JSON 重新读取、快捷方式和正常启动。
+当前 scratch 没有 PySide6，不能在此执行实际 Qt 绘制。v0.3 Augusta smoke 已设计为遍历 52 项参数/流程，运行 A01/A03/B09，持久化动态步骤，并实际导出五类图的 PNG/SVG；必须在提交前通过。
 
 ## 8. 发布与更新规则
 
-v0.1.6 已是远端正常根提交。v0.2.0 必须：
+v0.3.0 必须：
 
-1. 从 `8a892e6c80cd161f78c3d270d38d481b17f04322` 创建普通功能分支。
-2. 不再 amend 根提交，不增加 `LegacyBootstrapTrees`，不重复执行“空远端初始化”。
-3. 脏工作树停止；已有 upstream 只允许 `pull --ff-only`。
-4. 更新源码后先安装、46 项测试、compile、增强 Qt smoke，再提交。
-5. 未经用户明确操作不 force、不 reset、不自动合并无关历史。
-6. 推送后 Augusta 通过 fast-forward 获取；保留 `%LOCALAPPDATA%\NLabSim\data.json`，由应用幂等补齐目录。
+1. 仅从 Augusta 本地 `feature/abcd-simulation-catalog-v0.2.0` 的精确 HEAD `5856b08b9dedc0f296100fac26bf40c6ee2c505f` 创建 `feature/visual-workbench-v0.3.0`。
+2. 不依赖远端已有 v0.2 提交；只核验 `origin/main` 仍为 v0.1.6 根提交 `8a892e6c80cd161f78c3d270d38d481b17f04322`。
+3. 脏工作树或异常快捷方式立即停止；不 force、不 reset、不 pull、不改写已有历史。
+4. payload 使用精确文件白名单并逐文件校验；二进制 Logo/ICO 也必须比较 SHA-256/Git blob。
+5. editable 重装、64 项测试、compile 和增强 Qt smoke 全部在提交前通过；测试期间真实 `%LOCALAPPDATA%\NLabSim\data.json` 哈希必须不变。
+6. 更新提交必须是 v0.2 精确 HEAD 的单一直接子提交。默认不 push；只有显式 `-Push` 才写远端。
+7. 成功后更新桌面快捷方式图标；已有 target、arguments 或 working directory 异常时不得覆盖。
 
 ## 9. 安装器故障史与永久防线
 
@@ -164,7 +192,7 @@ v0.1.0–v0.1.5 的失败依次暴露：PowerShell 数组绑定、空 stdout、�
 
 1. D01 MATLAB 启动器、日志、取消/超时与 `.mat`/CSV 结果导入。
 2. D03 k-Wave 1.4.1 的 2D 均匀介质 smoke。
-3. D04 时间反演与等程双焦的公开 2D 复现。
-4. D07 独立 k-Wave 1.3 环境检查和 PROTEUS 官方样例。
-5. A08 SimNIBS、B04/B05 真实数据分析、C01→C05 最小闭环的独立适配器。
-6. 曲线、矩阵、图像和外部结果路径/哈希 schema；只在真实需求明确后设计。
+3. D07 独立 k-Wave 1.3 环境检查和 PROTEUS 官方样例。
+4. A08 SimNIBS 与 B04/B05 真实数据适配器；为 NIfTI/表面/矩阵采用对应专业 viewer。
+5. C01→C05 连续 EEG 回放、独立选择事件和真实时戳链路。
+6. 外部 artifact 路径、输入/输出哈希、引擎版本、日志和取消/超时 schema；只有真实适配器接入时再扩展。

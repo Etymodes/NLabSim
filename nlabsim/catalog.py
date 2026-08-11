@@ -3,6 +3,9 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any
 
+from .experiment_specs import experiment_spec
+from .experiment_workflows import experiment_workflow
+
 
 GROUP_TITLES = {
     "A": "电生理与闭环电刺激",
@@ -54,6 +57,21 @@ def _entry(
     records: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     group = code[0]
+    detail = experiment_spec(code)
+    workflow = experiment_workflow(code)
+    supplied_parameters = parameters or []
+    specs_by_name = {spec["name"]: spec for spec in detail["parameters"]}
+    for parameter in supplied_parameters:
+        spec = specs_by_name.get(parameter["name"])
+        if spec is None or (parameter["value"], parameter["unit"]) != (
+            spec["value"],
+            spec["unit"],
+        ):
+            raise ValueError(f"{code} 的既有参数与详细规格不一致：{parameter['name']}")
+    configured_parameters = [
+        {"name": spec["name"], "value": spec["value"], "unit": spec["unit"]}
+        for spec in detail["parameters"]
+    ]
     return {
         "code": code,
         "group": group,
@@ -69,6 +87,9 @@ def _entry(
         "evidence_level": _evidence_level(evidence),
         "additional_evidence": list(additional_evidence),
         "runner": runner,
+        "parameter_specs": detail["parameters"],
+        "visualizations": detail["visualizations"],
+        "workflow": workflow,
         "project": {
             "id": project_id,
             "name": name,
@@ -76,7 +97,7 @@ def _entry(
             "status": status,
             "summary": summary,
             "source_path": source_path,
-            "parameters": parameters or [],
+            "parameters": configured_parameters,
             "records": records or [],
         },
     }
@@ -634,6 +655,9 @@ def project_metadata(project_id: str) -> dict[str, Any]:
             "evidence_level": "用户自定义",
             "additional_evidence": [],
             "runner": "",
+            "parameter_specs": [],
+            "visualizations": [],
+            "workflow": [],
         }
     return deepcopy({key: value for key, value in entry.items() if key != "project"})
 

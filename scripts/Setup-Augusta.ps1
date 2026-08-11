@@ -10,7 +10,7 @@ Set-StrictMode -Version Latest
 
 $RepositoryUrl = 'git@github.com:Etymodes/NLabSim.git'
 $InitialCommitSubject = 'feat: initialize NLabSim Qt desktop app'
-$TrackedPayloadRoots = @('.gitignore', 'README.md', 'NLabSim_MEMORY.md', 'pyproject.toml', 'nlabsim', 'tests', 'scripts')
+$TrackedPayloadRoots = @('.gitignore', '.gitattributes', 'README.md', 'NLabSim_MEMORY.md', 'pyproject.toml', 'nlabsim', 'tests', 'scripts')
 $LegacyBootstrapTrees = @(
     # v0.1.5: Augusta created this root commit before the Python -c probe failed.
     '5191bd2bc091680450dbacbc8847b2ccf7e4747f'
@@ -441,19 +441,28 @@ if (-not (Test-Path -LiteralPath $VenvPythonw -PathType Leaf)) {
 }
 $DesktopDirectory = [Environment]::GetFolderPath('Desktop')
 $ShortcutPath = Join-Path $DesktopDirectory 'NLabSim.lnk'
+$IconPath = Join-Path $RepoDirectory 'nlabsim\assets\nlabsim.ico'
+if (-not (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
+    throw "The NLabSim icon was not found: $IconPath"
+}
 $Shell = New-Object -ComObject WScript.Shell
 $Shortcut = $Shell.CreateShortcut($ShortcutPath)
 $Shortcut.TargetPath = $VenvPythonw
 $Shortcut.Arguments = '-m nlabsim'
 $Shortcut.WorkingDirectory = $RepoDirectory
 $Shortcut.Description = 'NLabSim - NeuroLab Simulation'
-$Shortcut.IconLocation = "$VenvPython,0"
+$Shortcut.IconLocation = "$IconPath,0"
 $Shortcut.Save()
 if (-not (Test-Path -LiteralPath $ShortcutPath -PathType Leaf)) {
     throw "The desktop shortcut was not created: $ShortcutPath"
 }
 $SavedShortcut = $Shell.CreateShortcut($ShortcutPath)
-if ($SavedShortcut.TargetPath -ne $VenvPythonw -or $SavedShortcut.WorkingDirectory -ne $RepoDirectory) {
+if (
+    $SavedShortcut.TargetPath -ne $VenvPythonw -or
+    $SavedShortcut.Arguments -ne '-m nlabsim' -or
+    $SavedShortcut.WorkingDirectory -ne $RepoDirectory -or
+    $SavedShortcut.IconLocation -ne "$IconPath,0"
+) {
     throw 'The desktop shortcut target did not pass verification.'
 }
 Write-Output 'SHORTCUT=PASS'

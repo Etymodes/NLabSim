@@ -5,6 +5,7 @@ import sys
 
 def main() -> int:
     try:
+        from PySide6.QtGui import QIcon
         from PySide6.QtWidgets import QApplication, QMessageBox
     except ImportError:
         print(
@@ -13,12 +14,23 @@ def main() -> int:
         )
         return 2
 
+    from .resources import icon_path
     from .storage import JsonStore
     from .ui import MainWindow
 
+    if sys.platform == "win32":
+        try:
+            import ctypes
+
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Etymodes.NLabSim")
+        except (AttributeError, OSError):
+            pass
     app = QApplication(sys.argv)
     app.setApplicationName("NLabSim")
     app.setOrganizationName("Etymodes")
+    icon = QIcon(str(icon_path()))
+    if not icon.isNull():
+        app.setWindowIcon(icon)
     store = JsonStore()
     try:
         state = store.load()

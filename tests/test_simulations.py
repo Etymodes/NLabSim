@@ -22,6 +22,7 @@ class SimulationTests(unittest.TestCase):
             self.assertEqual(first, second)
             self.assertEqual(first["status"], "PASS")
             self.assertTrue(first["metrics"])
+            self.assertTrue(first["plots"])
             for metric in first["metrics"]:
                 self.assertTrue(math.isfinite(metric["value"]))
             executed += 1
@@ -47,7 +48,23 @@ class SimulationTests(unittest.TestCase):
     def test_default_ssvep_decoder_selects_target(self) -> None:
         result = run_project(find_project(default_state(), "c02-vep-decoder"))
         accuracy = next(metric["value"] for metric in result["metrics"] if metric["name"] == "正确率")
+        classes = next(metric["value"] for metric in result["metrics"] if metric["name"] == "类别覆盖数")
+        per_class = next(metric["value"] for metric in result["metrics"] if metric["name"] == "每类试次数")
         self.assertGreaterEqual(accuracy, 95.0)
+        self.assertEqual(classes, 4.0)
+        self.assertEqual(per_class, 6.0)
+
+    def test_shared_control_intervention_rate_is_bounded(self) -> None:
+        state = default_state()
+        update_parameter(state, "c05-shared-autonomy", "autonomy_weight", "0", "比例")
+        update_parameter(state, "c05-shared-autonomy", "bci_noise", "100", "m/step")
+        update_parameter(state, "c05-shared-autonomy", "command_loss", "0.99", "比例")
+        result = run_project(find_project(state, "c05-shared-autonomy"))
+        intervention_rate = next(
+            metric["value"] for metric in result["metrics"] if metric["name"] == "干预率"
+        )
+        self.assertLessEqual(intervention_rate, 100.0)
+        self.assertFalse(any(metric["name"] == "路径长度" for metric in result["metrics"]))
 
     def test_transition_rates_never_exceed_one_hundred_percent(self) -> None:
         state = default_state()

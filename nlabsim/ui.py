@@ -4,8 +4,8 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QRect, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QAction, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QFrame,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -26,24 +25,26 @@ from PySide6.QtWidgets import (
     QPushButton,
     QStackedWidget,
     QTabWidget,
-    QTableWidget,
-    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from . import __version__
 from .catalog import GROUP_TITLES, project_metadata
 from .model import (
     add_record,
     copy_state,
     find_project,
-    metric_series,
     ordered_records,
     update_parameter,
 )
+from .parameter_editor import ParameterEditor
+from .resources import icon_path, logo_path
 from .simulations import run_project
 from .storage import JsonStore
+from .visualization_panel import VisualizationPanel
+from .workflow_widget import WorkflowWidget
 
 
 STYLE = """
@@ -75,9 +76,22 @@ class WelcomePage(QWidget):
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(80, 80, 80, 80)
+        layout.setContentsMargins(80, 36, 80, 48)
         layout.addStretch()
-        title = heading("NeuroLab Simulation", 34)
+        self.logo = QLabel()
+        self.logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.logo.setStyleSheet("background: white; border-radius: 12px; padding: 8px;")
+        pixmap = QPixmap(str(logo_path()))
+        if not pixmap.isNull():
+            self.logo.setPixmap(
+                pixmap.scaled(
+                    280,
+                    280,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        title = heading("NeuroLab Simulation", 28)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         subtitle = QLabel("闫天翼大组 ABCD 仿真、分析、训练与调度工作台")
         subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -91,6 +105,8 @@ class WelcomePage(QWidget):
         row.addStretch()
         row.addWidget(button)
         row.addStretch()
+        layout.addWidget(self.logo, alignment=Qt.AlignmentFlag.AlignCenter)
+        layout.addSpacing(12)
         layout.addWidget(title)
         layout.addSpacing(12)
         layout.addWidget(subtitle)
@@ -179,57 +195,6 @@ class ProjectsPage(QWidget):
         self.open_requested.emit(item.data(Qt.ItemDataRole.UserRole))
 
 
-class ResultChart(QWidget):
-    def __init__(self) -> None:
-        super().__init__()
-        self.setMinimumHeight(300)
-        self._points: list[tuple[str, float, str]] = []
-        self._metric_name = "相互作用信号"
-
-    def set_series(self, metric_name: str, points: list[tuple[str, float, str]]) -> None:
-        self._metric_name = metric_name
-        self._points = points
-        self.update()
-
-    def paintEvent(self, event: Any) -> None:  # noqa: N802 - Qt API
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillRect(self.rect(), QColor("#ffffff"))
-        margin_left, margin_top, margin_right, margin_bottom = 70, 38, 28, 70
-        area = self.rect().adjusted(margin_left, margin_top, -margin_right, -margin_bottom)
-        painter.setPen(QPen(QColor("#526574"), 1))
-        painter.drawText(20, 26, self._metric_name)
-        if not self._points:
-            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, "当前项目没有可绘制的指标")
-            return
-        values = [point[1] for point in self._points]
-        lower = min(0.0, min(values))
-        upper = max(0.0, max(values))
-        span = upper - lower or 1.0
-
-        def value_y(value: float) -> int:
-            return area.bottom() - int((value - lower) / span * area.height())
-
-        zero_y = value_y(0.0)
-        painter.drawLine(area.bottomLeft(), area.topLeft())
-        painter.drawLine(area.left(), zero_y, area.right(), zero_y)
-        count = len(values)
-        bar_gap = max(12, area.width() // max(count * 4, 1))
-        bar_width = max(24, (area.width() - bar_gap * (count + 1)) // max(count, 1))
-        for index, (label, value, unit) in enumerate(self._points):
-            x = area.left() + bar_gap + index * (bar_width + bar_gap)
-            endpoint = value_y(value)
-            bar_top = min(zero_y, endpoint)
-            height = max(1, abs(endpoint - zero_y))
-            bar = QRect(x, bar_top, bar_width, height)
-            painter.fillRect(bar, QColor("#3a91b7") if value >= 0 else QColor("#c45b5b"))
-            painter.setPen(QColor("#17212b"))
-            label_y = endpoint - 6 if value >= 0 else endpoint + 16
-            label_y = max(area.top() + 12, min(area.bottom() - 4, label_y))
-            painter.drawText(x, label_y, f"{value:.6g} {unit}")
-            painter.drawText(x, area.bottom() + 20, bar_width + bar_gap, 42, Qt.TextFlag.TextWordWrap, label)
-
-
 class RecordDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -252,6 +217,43 @@ class RecordDialog(QDialog):
 
     def values(self) -> tuple[str, str, str]:
         return self.title_edit.text(), self.status_edit.currentText(), self.notes_edit.toPlainText()
+
+
+class AboutDialog(QDialog):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("关于 NLabSim")
+        self.setWindowIcon(QIcon(str(icon_path())))
+        self.setMinimumWidth(520)
+        layout = QVBoxLayout(self)
+        logo = QLabel()
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        pixmap = QPixmap(str(logo_path()))
+        if not pixmap.isNull():
+            logo.setPixmap(
+                pixmap.scaled(
+                    220,
+                    220,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+            )
+        title = heading(f"NLabSim {__version__}", 22)
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        description = QLabel(
+            "神经工程与生物医学仿真本地工作台\n"
+            "52 项 ABCD 组内任务 · 14 个内置降阶模型\n\n"
+            "ABCD 为组内映射，并非北京理工大学官网正式分组。\n"
+            "内置结果用于算法冒烟、参数预演和教学，不用于患者诊断、疗效或安全判断。"
+        )
+        description.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        description.setWordWrap(True)
+        close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.rejected.connect(self.reject)
+        layout.addWidget(logo)
+        layout.addWidget(title)
+        layout.addWidget(description)
+        layout.addWidget(close)
 
 
 class ProjectPage(QWidget):
@@ -300,9 +302,13 @@ class ProjectPage(QWidget):
         overview_layout.addStretch()
         self.tabs.addTab(overview, "项目操作")
 
+        self.workflow = WorkflowWidget()
+        self.tabs.addTab(self.workflow, "原理与流程")
+
         records = QWidget()
         records_layout = QVBoxLayout(records)
         self.records = QListWidget()
+        self.records.setWordWrap(True)
         records_layout.addWidget(self.records)
         add_button = QPushButton("新增实验记录")
         add_button.clicked.connect(self.record_requested)
@@ -311,27 +317,29 @@ class ProjectPage(QWidget):
 
         parameters = QWidget()
         parameters_layout = QVBoxLayout(parameters)
-        self.parameters = QTableWidget(0, 3)
-        self.parameters.setHorizontalHeaderLabels(["参数", "值", "单位"])
-        self.parameters.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.parameter_status = QLabel("参数规范加载中")
+        self.parameter_status.setStyleSheet("color: #60717e;")
+        parameters_layout.addWidget(self.parameter_status)
+        self.parameters = ParameterEditor()
         parameters_layout.addWidget(self.parameters)
+        parameter_buttons = QHBoxLayout()
+        validate_button = QPushButton("验证全部参数")
+        validate_button.setProperty("secondary", True)
+        validate_button.clicked.connect(self._validate_parameters)
+        reset_button = QPushButton("全部恢复默认")
+        reset_button.setProperty("secondary", True)
+        reset_button.clicked.connect(self._reset_parameters)
         save_button = QPushButton("保存参数")
         save_button.clicked.connect(self.save_requested)
-        parameters_layout.addWidget(save_button, alignment=Qt.AlignmentFlag.AlignRight)
+        parameter_buttons.addWidget(validate_button)
+        parameter_buttons.addWidget(reset_button)
+        parameter_buttons.addStretch()
+        parameter_buttons.addWidget(save_button)
+        parameters_layout.addLayout(parameter_buttons)
         self.tabs.addTab(parameters, "参数调整")
 
-        visualization = QWidget()
-        visualization_layout = QVBoxLayout(visualization)
-        metric_row = QHBoxLayout()
-        metric_row.addWidget(QLabel("指标"))
-        self.metric = QComboBox()
-        self.metric.currentIndexChanged.connect(self._metric_changed)
-        metric_row.addWidget(self.metric)
-        metric_row.addStretch()
-        visualization_layout.addLayout(metric_row)
-        self.chart = ResultChart()
-        visualization_layout.addWidget(self.chart)
-        self.tabs.addTab(visualization, "可视化")
+        self.visualization = VisualizationPanel()
+        self.tabs.addTab(self.visualization, "可视化")
         self._project: dict[str, Any] | None = None
 
     def set_project(self, project: dict[str, Any]) -> None:
@@ -361,55 +369,51 @@ class ProjectPage(QWidget):
         else:
             self.evidence.setText("公开依据：未绑定")
         self.run_button.setVisible(bool(metadata.get("runner")))
-        self.parameters.setRowCount(len(project["parameters"]))
-        for row, parameter in enumerate(project["parameters"]):
-            name = QTableWidgetItem(parameter["name"])
-            name.setFlags(name.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            unit = QTableWidgetItem(parameter["unit"])
-            unit.setFlags(unit.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            self.parameters.setItem(row, 0, name)
-            self.parameters.setItem(row, 1, QTableWidgetItem(parameter["value"]))
-            self.parameters.setItem(row, 2, unit)
+        specs = metadata.get("parameter_specs", [])
+        self.parameters.set_parameters(project["parameters"], specs)
+        self.parameter_status.setText(
+            f"共 {len(specs)} 项结构化参数；* 为运行时必需。保存允许外部文件路径暂时为空，严格验证会提示。"
+        )
         self.records.clear()
         for record in reversed(ordered_records(project)):
             metrics = ", ".join(
                 f"{item['name']}={item['value']:.6g} {item['unit']}" for item in record.get("metrics", [])
             )
+            plot_note = f" · {len(record.get('plots', []))} 张结果图" if record.get("plots") else ""
+            analysis_note = record.get("analysis", "").strip()
             item = QListWidgetItem(
-                f"[{record['status']}] {record['title']}\n{record['notes']}"
+                f"[{record['status']}] {record['title']}{plot_note}\n{record['notes']}"
                 + (f"\n{metrics}" if metrics else "")
+                + (f"\n学术分析：{analysis_note}" if analysis_note else "")
             )
-            item.setSizeHint(QSize(0, 92))
+            item.setSizeHint(QSize(0, 132 if analysis_note else 92))
             self.records.addItem(item)
-        metric_keys: list[tuple[str, str]] = []
-        for record in project["records"]:
-            for metric in record.get("metrics", []):
-                key = (metric["name"], metric["unit"])
-                if key not in metric_keys:
-                    metric_keys.append(key)
-        self.metric.blockSignals(True)
-        self.metric.clear()
-        for name, unit in metric_keys:
-            self.metric.addItem(f"{name} ({unit})", (name, unit))
-        self.metric.blockSignals(False)
-        self._metric_changed(self.metric.currentIndex())
+        self.visualization.set_project(project, metadata)
+        self.workflow.set_steps(
+            metadata.get("workflow", []),
+            f"{metadata['code']} · {project['name']} · 实验结构",
+        )
 
-    def parameter_rows(self) -> list[tuple[str, str, str]]:
-        values = []
-        for row in range(self.parameters.rowCount()):
-            values.append(
-                tuple(self.parameters.item(row, column).text() for column in range(3))
-            )
-        return values
+    def parameter_rows(self, *, strict_required: bool = False) -> list[tuple[str, str, str]]:
+        return self.parameters.values(strict_required=strict_required)
 
-    def _metric_changed(self, index: int) -> None:
-        key = self.metric.itemData(index) if index >= 0 else None
-        if self._project and isinstance(key, (tuple, list)) and len(key) == 2:
-            metric_name, unit = str(key[0]), str(key[1])
-            points = metric_series(self._project, metric_name, unit)
-            self.chart.set_series(f"{metric_name} ({unit})", points)
+    def _validate_parameters(self) -> None:
+        errors = self.parameters.validate_current(strict_required=True)
+        if errors:
+            QMessageBox.warning(self, "参数仍不完整", "\n".join(errors[:12]))
             return
-        self.chart.set_series("指标", [])
+        QMessageBox.information(self, "参数验证", "所有参数均通过单字段验证。跨参数约束将在运行器或外部适配器中再次检查。")
+
+    def _reset_parameters(self) -> None:
+        answer = QMessageBox.question(
+            self,
+            "恢复默认参数",
+            "只重置当前界面；点击“保存参数”后才会写入数据。是否继续？",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.parameters.reset_all()
 
 
 class MainWindow(QMainWindow):
@@ -418,8 +422,12 @@ class MainWindow(QMainWindow):
         self.store = store
         self.state = store.load() if state is None else copy_state(state)
         self.setWindowTitle("NLabSim · NeuroLab Simulation")
-        self.resize(1120, 720)
-        self.setMinimumSize(900, 600)
+        self.setWindowIcon(QIcon(str(icon_path())))
+        self.resize(1360, 840)
+        self.setMinimumSize(1050, 680)
+        about_action = QAction("关于 NLabSim", self)
+        about_action.triggered.connect(lambda: AboutDialog(self).exec())
+        self.menuBar().addMenu("帮助").addAction(about_action)
         root = QWidget()
         root.setObjectName("root")
         self.setCentralWidget(root)
@@ -482,7 +490,7 @@ class MainWindow(QMainWindow):
         self.project_page.run_button.setEnabled(False)
         try:
             candidate = copy_state(self.state)
-            for name, value, unit in self.project_page.parameter_rows():
+            for name, value, unit in self.project_page.parameter_rows(strict_required=True):
                 update_parameter(candidate, self.project_page.project_id, name, value, unit)
             project = find_project(candidate, self.project_page.project_id)
             result = run_project(project)
@@ -493,6 +501,10 @@ class MainWindow(QMainWindow):
                 result["status"],
                 result["notes"],
                 result["metrics"],
+                result["plots"],
+                result["analysis"],
+                result["steps"],
+                result["provenance"],
             )
             self.store.save(candidate)
             self.state = candidate

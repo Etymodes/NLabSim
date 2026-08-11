@@ -3,10 +3,13 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timezone
 import math
+import re
 from typing import Any
 from uuid import uuid4
 
 from .catalog import project_templates
+from .experiment_workflows import validate_workflow_steps
+from .plots import validate_plots
 
 
 SCHEMA_VERSION = 1
@@ -34,6 +37,20 @@ def _validated_metrics(metrics: Any) -> list[dict[str, Any]]:
             raise ValueError("指标结构无效")
         validated.append(deepcopy(metric))
     return validated
+
+
+def _validated_provenance(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict) or not all(
+        isinstance(key, str)
+        and key.strip()
+        and isinstance(item, str)
+        for key, item in value.items()
+    ):
+        raise ValueError("实验记录来源信息无效")
+    parameter_hash = value.get("parameter_sha256")
+    if parameter_hash is not None and not re.fullmatch(r"[0-9a-f]{64}", parameter_hash):
+        raise ValueError("实验记录参数哈希无效")
+    return deepcopy(value)
 
 
 def validate_state(state: Any) -> dict[str, Any]:
@@ -80,6 +97,25 @@ def validate_state(state: Any) -> dict[str, Any]:
                 raise ValueError("实验记录 id 缺失或重复")
             seen_records.add(record["id"])
             _validated_metrics(record.get("metrics"))
+            validate_plots(record.get("plots", []))
+            analysis = record.get("analysis", "")
+            if not isinstance(analysis, str):
+                raise ValueError("实验记录学术分析无效")
+            steps = record.get("steps", [])
+            if not isinstance(steps, list):
+                raise ValueError("实验记录流程无效")
+            if steps:
+                validate_workflow_steps(steps)
+                if not analysis.strip():
+                    raise ValueError("带流程的实验记录必须提供学术分析")
+            _validated_provenance(record.get("provenance", {}))
+            snapshots = record.get("parameters", [])
+            if not isinstance(snapshots, list) or any(
+                not isinstance(parameter, dict)
+                or not all(isinstance(parameter.get(key), str) for key in ("name", "value", "unit"))
+                for parameter in snapshots
+            ):
+                raise ValueError("实验记录参数快照无效")
     return state
 
 
@@ -117,7 +153,7 @@ def find_project(state: dict[str, Any], project_id: str) -> dict[str, Any]:
 
 
 def ordered_records(project: dict[str, Any]) -> list[dict[str, Any]]:
-    return sorted(project["records"], key=lambda item: (item["created_at"], item["id"]))
+    return sorted(project["records"], key=lambda item: item["created_at"])
 
 
 def update_parameter(
@@ -144,19 +180,36 @@ def add_record(
     status: str,
     notes: str,
     metrics: list[dict[str, Any]] | None = None,
+    plots: list[dict[str, Any]] | None = None,
+    analysis: str = "",
+    steps: list[dict[str, Any]] | None = None,
+    provenance: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     clean_title = title.strip()
     if not clean_title:
         raise ValueError("记录标题不能为空")
+    if not isinstance(analysis, str):
+        raise ValueError("实验记录学术分析无效")
+    project = find_project(state, project_id)
     record = {
         "id": str(uuid4()),
-        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
         "title": clean_title,
         "status": status.strip() or "记录",
         "notes": notes.strip(),
         "metrics": _validated_metrics(metrics or []),
+        "plots": validate_plots(plots or []),
+        "analysis": analysis.strip(),
+        "steps": validate_workflow_steps(steps) if steps else [],
+        "provenance": _validated_provenance(provenance or {}),
+        "parameters": [
+            {key: parameter[key] for key in ("name", "value", "unit")}
+            for parameter in project["parameters"]
+        ],
     }
-    find_project(state, project_id)["records"].append(record)
+    if record["steps"] and not record["analysis"]:
+        raise ValueError("带流程的实验记录必须提供学术分析")
+    project["records"].append(record)
     return record
 
 
@@ -169,4 +222,40 @@ def metric_series(
             if metric.get("name") == metric_name and (unit is None or metric.get("unit") == unit):
                 points.append((record["title"], float(metric["value"]), str(metric["unit"])))
                 break
+    return points
+
+
+def parameter_scatter_series(
+    project: dict[str, Any], parameter_name: str, metric_name: str, metric_unit: str
+) -> list[tuple[str, float, float, str]]:
+    points: list[tuple[str, float, float, str]] = []
+    for record in ordered_records(project):
+        snapshot = next(
+            (item for item in record.get("parameters", []) if item.get("name") == parameter_name),
+            None,
+        )
+        metric = next(
+            (
+                item
+                for item in record.get("metrics", [])
+                if item.get("name") == metric_name and item.get("unit") == metric_unit
+            ),
+            None,
+        )
+        if snapshot is None or metric is None:
+            continue
+        try:
+            parameter_value = float(snapshot["value"])
+        except (TypeError, ValueError):
+            continue
+        if not math.isfinite(parameter_value):
+            continue
+        points.append(
+            (
+                record["title"],
+                parameter_value,
+                float(metric["value"]),
+                str(snapshot["unit"]),
+            )
+        )
     return points

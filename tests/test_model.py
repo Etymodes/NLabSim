@@ -10,9 +10,11 @@ from nlabsim.model import (
     merge_missing_catalog_projects,
     metric_series,
     ordered_records,
+    parameter_scatter_series,
     update_parameter,
     validate_state,
 )
+from nlabsim.simulations import run_project
 
 
 class ModelTests(unittest.TestCase):
@@ -81,6 +83,54 @@ class ModelTests(unittest.TestCase):
             [{"name": "beat", "value": 10.0, "unit": "Hz"}],
         )
         self.assertEqual(record["metrics"][0]["value"], 10.0)
+        self.assertTrue(record["parameters"])
+        self.assertEqual(record["parameters"][0].keys(), {"name", "value", "unit"})
+
+    def test_add_record_persists_complete_interpreted_run(self) -> None:
+        state = default_state()
+        project = find_project(state, "a01-synthetic-eeg")
+        result = run_project(project)
+        record = add_record(
+            state,
+            project["id"],
+            result["title"],
+            result["status"],
+            result["notes"],
+            result["metrics"],
+            result["plots"],
+            result["analysis"],
+            result["steps"],
+            result["provenance"],
+        )
+        validate_state(state)
+        self.assertEqual(record["analysis"], result["analysis"])
+        self.assertEqual(record["steps"], result["steps"])
+        self.assertEqual(record["provenance"], result["provenance"])
+
+    def test_parameter_scatter_uses_record_parameter_snapshot(self) -> None:
+        state = default_state()
+        project_id = "a10-ti-envelope"
+        add_record(
+            state,
+            project_id,
+            "first",
+            "PASS",
+            "",
+            [{"name": "最大包络", "value": 1.5, "unit": "V/m"}],
+        )
+        update_parameter(state, project_id, "field_1", "1.2", "V/m")
+        add_record(
+            state,
+            project_id,
+            "second",
+            "PASS",
+            "",
+            [{"name": "最大包络", "value": 1.9, "unit": "V/m"}],
+        )
+        points = parameter_scatter_series(
+            find_project(state, project_id), "field_1", "最大包络", "V/m"
+        )
+        self.assertEqual([(point[1], point[2]) for point in points], [(0.8, 1.5), (1.2, 1.9)])
 
     def test_validation_rejects_nonfinite_or_boolean_metrics(self) -> None:
         for value in (math.inf, math.nan, True):
