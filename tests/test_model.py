@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import unittest
+import math
 
 from nlabsim.model import (
     add_record,
     default_state,
     find_project,
+    merge_missing_catalog_projects,
     metric_series,
     ordered_records,
     update_parameter,
@@ -14,8 +16,8 @@ from nlabsim.model import (
 
 
 class ModelTests(unittest.TestCase):
-    def test_default_state_contains_three_projects(self) -> None:
-        self.assertEqual(len(default_state()["projects"]), 3)
+    def test_default_state_contains_complete_abcd_catalog(self) -> None:
+        self.assertEqual(len(default_state()["projects"]), 52)
 
     def test_default_state_is_valid(self) -> None:
         self.assertEqual(validate_state(default_state())["schema_version"], 1)
@@ -44,7 +46,65 @@ class ModelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             add_record(default_state(), "kwave-1-4-1", "  ", "记录", "")
 
+    def test_merge_catalog_is_idempotent_and_preserves_existing_data(self) -> None:
+        state = default_state()
+        legacy = {"schema_version": 1, "projects": [state["projects"][0]]}
+        legacy["projects"][0]["parameters"][0]["value"] = "99"
+        first = merge_missing_catalog_projects(legacy)
+        second = merge_missing_catalog_projects(first)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first["projects"]), 52)
+        self.assertEqual(first["projects"][0]["parameters"][0]["value"], "99")
+
+    def test_merge_refreshes_catalog_fields_and_only_adds_missing_parameters(self) -> None:
+        state = default_state()
+        project = find_project(state, "microbubble-dual-frequency")
+        project["name"] = "旧名称"
+        project["source_path"] = "D:\\custom"
+        preserved_record_ids = [record["id"] for record in project["records"]]
+        project["parameters"] = project["parameters"][:-1]
+        merged = merge_missing_catalog_projects(state)
+        refreshed = find_project(merged, "microbubble-dual-frequency")
+        self.assertEqual(refreshed["name"], "多微泡双频耦合动力学")
+        self.assertEqual(refreshed["source_path"], "D:\\custom")
+        self.assertIn("D", {parameter["name"] for parameter in refreshed["parameters"]})
+        self.assertEqual([record["id"] for record in refreshed["records"]], preserved_record_ids)
+
+    def test_add_record_accepts_finite_simulation_metrics(self) -> None:
+        state = default_state()
+        record = add_record(
+            state,
+            "a10-ti-envelope",
+            "run",
+            "PASS",
+            "ok",
+            [{"name": "beat", "value": 10.0, "unit": "Hz"}],
+        )
+        self.assertEqual(record["metrics"][0]["value"], 10.0)
+
+    def test_validation_rejects_nonfinite_or_boolean_metrics(self) -> None:
+        for value in (math.inf, math.nan, True):
+            state = default_state()
+            project = find_project(state, "microbubble-dual-frequency")
+            project["records"][0]["metrics"][0]["value"] = value
+            with self.assertRaises(ValueError):
+                validate_state(state)
+
+    def test_validation_rejects_duplicate_parameter_names(self) -> None:
+        state = default_state()
+        project = find_project(state, "a10-ti-envelope")
+        project["parameters"].append(dict(project["parameters"][0]))
+        with self.assertRaises(ValueError):
+            validate_state(state)
+
+    def test_metric_series_separates_same_name_with_different_units(self) -> None:
+        state = default_state()
+        project = find_project(state, "a10-ti-envelope")
+        add_record(state, project["id"], "v", "PASS", "", [{"name": "幅值", "value": 1.0, "unit": "V"}])
+        add_record(state, project["id"], "mv", "PASS", "", [{"name": "幅值", "value": 2.0, "unit": "mV"}])
+        self.assertEqual(len(metric_series(project, "幅值", "V")), 1)
+        self.assertEqual(len(metric_series(project, "幅值", "mV")), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .model import copy_state, default_state, validate_state
+from .model import copy_state, default_state, merge_missing_catalog_projects
 
 
 def default_data_path() -> Path:
@@ -27,14 +27,21 @@ class JsonStore:
             return state
         try:
             with self.path.open("r", encoding="utf-8") as handle:
-                return copy_state(json.load(handle))
-        except (OSError, UnicodeError, json.JSONDecodeError, ValueError):
+                original = json.load(handle)
+        except (UnicodeError, json.JSONDecodeError):
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
             backup = self.path.with_name(f"{self.path.stem}.corrupt-{stamp}{self.path.suffix}")
             shutil.copy2(self.path, backup)
             state = default_state()
             self.save(state)
             return state
+        try:
+            state = merge_missing_catalog_projects(original)
+        except ValueError as error:
+            raise ValueError(f"数据文件校验失败，原文件未改写：{error}") from error
+        if state != original:
+            self.save(state)
+        return state
 
     def save(self, state: dict[str, Any]) -> None:
         validated = copy_state(state)
@@ -56,8 +63,12 @@ class JsonStore:
 
     def import_from(self, source: Path) -> dict[str, Any]:
         with Path(source).open("r", encoding="utf-8") as handle:
-            state = copy_state(json.load(handle))
-        validate_state(state)
+            state = merge_missing_catalog_projects(json.load(handle))
+        if self.path.exists():
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+            backup = self.path.with_name(
+                f"{self.path.stem}.before-import-{stamp}{self.path.suffix}"
+            )
+            shutil.copy2(self.path, backup)
         self.save(state)
         return state
-

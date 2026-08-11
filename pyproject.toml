@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nlabsim"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local Qt workspace for managing neuroengineering simulations"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -15,4 +15,3 @@ nlabsim = "nlabsim.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["nlabsim*"]
-
