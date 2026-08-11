@@ -72,6 +72,52 @@ class PlotTests(unittest.TestCase):
                 "   ",
             )
 
+    def test_heatmap_scale_semantics_and_bounds_are_validated(self) -> None:
+        sequential = heatmap_plot(
+            "counts",
+            "predicted",
+            "true",
+            "count",
+            "trials",
+            ["a", "b"],
+            ["a", "b"],
+            [[3, 0], [1, 2]],
+            "Confusion counts use a sequential scale because zero is a lower bound, not a midpoint.",
+            scale="sequential",
+            vmin=0,
+            vmax=3,
+        )
+        self.assertEqual(sequential["scale"], "sequential")
+        with self.assertRaisesRegex(ValueError, "跨越零点"):
+            heatmap_plot(
+                "invalid diverging",
+                "x",
+                "y",
+                "value",
+                "a.u.",
+                ["x"],
+                ["y"],
+                [[1]],
+                "A diverging scale requires negative and positive limits.",
+                scale="diverging",
+                vmin=0,
+                vmax=1,
+            )
+        with self.assertRaisesRegex(ValueError, "同时提供"):
+            heatmap_plot(
+                "half bounded",
+                "x",
+                "y",
+                "value",
+                "a.u.",
+                ["x"],
+                ["y"],
+                [[1]],
+                "Explicit limits must be paired.",
+                scale="sequential",
+                vmin=0,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

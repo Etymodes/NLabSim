@@ -52,6 +52,17 @@ class CatalogTests(unittest.TestCase):
         acousto_magnetic = next(entry for entry in CATALOG if entry["code"] == "D11")
         self.assertIn("磁热明确排除", acousto_magnetic["fidelity"])
 
+    def test_meeg_scope_uses_existing_ids_and_official_mne_evidence(self) -> None:
+        projects = {entry["code"]: entry for entry in CATALOG}
+        self.assertEqual(len(projects), 52)
+        for code in ("A01", "A02", "A03", "A04"):
+            entry = projects[code]
+            urls = [entry["evidence"], *entry["additional_evidence"]]
+            with self.subTest(code=code):
+                self.assertTrue(all(url.startswith("https://mne.tools/") for url in urls))
+        self.assertIn("EEG / MEG", projects["A02"]["project"]["name"])
+        self.assertIn("EEG / MEG", projects["A04"]["project"]["name"])
+
     def test_unknown_project_is_safe_external_metadata(self) -> None:
         metadata = project_metadata("user-project")
         self.assertEqual(metadata["group"], "未分类")

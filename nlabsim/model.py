@@ -10,6 +10,7 @@ from uuid import uuid4
 from .catalog import project_templates
 from .experiment_workflows import validate_workflow_steps
 from .plots import validate_plots
+from .scientific_artifacts import validate_artifacts
 
 
 SCHEMA_VERSION = 1
@@ -98,6 +99,7 @@ def validate_state(state: Any) -> dict[str, Any]:
             seen_records.add(record["id"])
             _validated_metrics(record.get("metrics"))
             validate_plots(record.get("plots", []))
+            validate_artifacts(record.get("artifacts", []))
             analysis = record.get("analysis", "")
             if not isinstance(analysis, str):
                 raise ValueError("实验记录学术分析无效")
@@ -184,6 +186,7 @@ def add_record(
     analysis: str = "",
     steps: list[dict[str, Any]] | None = None,
     provenance: dict[str, str] | None = None,
+    artifacts: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     clean_title = title.strip()
     if not clean_title:
@@ -199,6 +202,7 @@ def add_record(
         "notes": notes.strip(),
         "metrics": _validated_metrics(metrics or []),
         "plots": validate_plots(plots or []),
+        "artifacts": validate_artifacts(artifacts or []),
         "analysis": analysis.strip(),
         "steps": validate_workflow_steps(steps) if steps else [],
         "provenance": _validated_provenance(provenance or {}),

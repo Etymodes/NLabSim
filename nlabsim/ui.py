@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from html import escape
+import json
 from pathlib import Path
+import sys
 from typing import Any
+from uuid import uuid4
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QProcess, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -42,6 +45,7 @@ from .model import (
 from .parameter_editor import ParameterEditor
 from .resources import icon_path, logo_path
 from .simulations import run_project
+from .scientific_artifacts import validate_artifacts
 from .storage import JsonStore
 from .visualization_panel import VisualizationPanel
 from .workflow_widget import WorkflowWidget
@@ -242,7 +246,7 @@ class AboutDialog(QDialog):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         description = QLabel(
             "神经工程与生物医学仿真本地工作台\n"
-            "52 项 ABCD 组内任务 · 14 个内置降阶模型\n\n"
+            "52 项 ABCD 组内任务 · 14 个内置降阶模型 · 真实 M/EEG worker\n\n"
             "ABCD 为组内映射，并非北京理工大学官网正式分组。\n"
             "内置结果用于算法冒烟、参数预演和教学，不用于患者诊断、疗效或安全判断。"
         )
@@ -261,6 +265,7 @@ class ProjectPage(QWidget):
     save_requested = Signal()
     record_requested = Signal()
     run_requested = Signal()
+    meeg_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -294,11 +299,14 @@ class ProjectPage(QWidget):
         self.evidence.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         self.run_button = QPushButton("运行内置降阶演示")
         self.run_button.clicked.connect(self.run_requested)
+        self.meeg_button = QPushButton("运行真实 M/EEG 科学分析")
+        self.meeg_button.clicked.connect(self.meeg_requested)
         overview_layout.addWidget(self.summary)
         overview_layout.addWidget(self.details)
         overview_layout.addWidget(self.boundary)
         overview_layout.addWidget(self.evidence)
         overview_layout.addWidget(self.run_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        overview_layout.addWidget(self.meeg_button, alignment=Qt.AlignmentFlag.AlignLeft)
         overview_layout.addStretch()
         self.tabs.addTab(overview, "项目操作")
 
@@ -369,6 +377,7 @@ class ProjectPage(QWidget):
         else:
             self.evidence.setText("公开依据：未绑定")
         self.run_button.setVisible(bool(metadata.get("runner")))
+        self.meeg_button.setVisible(project["id"] == "a02-eeg-state-analysis")
         specs = metadata.get("parameter_specs", [])
         self.parameters.set_parameters(project["parameters"], specs)
         self.parameter_status.setText(
@@ -380,9 +389,14 @@ class ProjectPage(QWidget):
                 f"{item['name']}={item['value']:.6g} {item['unit']}" for item in record.get("metrics", [])
             )
             plot_note = f" · {len(record.get('plots', []))} 张结果图" if record.get("plots") else ""
+            artifact_note = (
+                f" · {len(record.get('artifacts', []))} 个科学产物"
+                if record.get("artifacts")
+                else ""
+            )
             analysis_note = record.get("analysis", "").strip()
             item = QListWidgetItem(
-                f"[{record['status']}] {record['title']}{plot_note}\n{record['notes']}"
+                f"[{record['status']}] {record['title']}{plot_note}{artifact_note}\n{record['notes']}"
                 + (f"\n{metrics}" if metrics else "")
                 + (f"\n学术分析：{analysis_note}" if analysis_note else "")
             )
@@ -421,6 +435,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.store = store
         self.state = store.load() if state is None else copy_state(state)
+        self._mne_process: QProcess | None = None
+        self._mne_context: dict[str, Any] | None = None
         self.setWindowTitle("NLabSim · NeuroLab Simulation")
         self.setWindowIcon(QIcon(str(icon_path())))
         self.resize(1360, 840)
@@ -450,6 +466,7 @@ class MainWindow(QMainWindow):
         self.project_page.save_requested.connect(self.save_parameters)
         self.project_page.record_requested.connect(self.add_experiment_record)
         self.project_page.run_requested.connect(self.run_builtin_simulation)
+        self.project_page.meeg_requested.connect(self.run_meeg_analysis)
         self.setStyleSheet(STYLE)
         self.statusBar().showMessage(f"数据：{self.store.path}")
 
@@ -514,6 +531,167 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "运行失败", str(error))
         finally:
             self.project_page.run_button.setEnabled(True)
+
+    def run_meeg_analysis(self) -> None:
+        if self._mne_process is not None:
+            QMessageBox.information(self, "M/EEG 分析运行中", "当前已有一个 MNE worker 在运行。")
+            return
+        self.project_page.meeg_button.setEnabled(False)
+        try:
+            rows = self.project_page.parameter_rows(strict_required=True)
+            parameters = {name: value for name, value, _unit in rows}
+
+            source_path = Path(parameters["mne_file"]).expanduser().resolve()
+            artifact_root = Path(parameters["artifact_directory"]).expanduser().resolve()
+            if not source_path.is_file():
+                raise ValueError(f"MNE 源文件不存在：{source_path}")
+            if artifact_root.exists() and not artifact_root.is_dir():
+                raise ValueError(f"科学 artifact 路径不是目录：{artifact_root}")
+            run_directory = artifact_root / f"nlabsim-meeg-{uuid4()}"
+            run_directory.mkdir(parents=True, exist_ok=False)
+            request_path = run_directory / "analysis-request.json"
+            manifest_path = run_directory / "manifest.json"
+            source_kind = parameters.get("source_kind", "auto").strip().lower()
+            analysis_mode = parameters.get("analysis_mode", "raw_qc").strip().lower()
+            request = {
+                "project_id": self.project_page.project_id,
+                "title": f"{analysis_mode} · {source_path.name}",
+                "source_path": str(source_path),
+                "source_kind": source_kind,
+                "analysis_mode": analysis_mode,
+                "output_dir": str(run_directory),
+                "parameters": parameters,
+            }
+            request_path.write_text(
+                json.dumps(request, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
+                encoding="utf-8",
+            )
+            state_project = find_project(self.state, self.project_page.project_id)
+            baseline_parameters = {
+                item["name"]: (item["value"], item["unit"])
+                for item in state_project["parameters"]
+            }
+            process = QProcess(self)
+            process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+            process.errorOccurred.connect(self._mne_process_error)
+            process.finished.connect(self._mne_process_finished)
+            self._mne_process = process
+            self._mne_context = {
+                "project_id": self.project_page.project_id,
+                "parameter_rows": rows,
+                "baseline_parameters": baseline_parameters,
+                "baseline_source_path": state_project["source_path"],
+                "source_path": str(source_path),
+                "manifest_path": manifest_path,
+                "run_directory": run_directory,
+            }
+            process.start(
+                sys.executable,
+                [
+                    "-m",
+                    "nlabsim.mne_worker",
+                    "--request",
+                    str(request_path),
+                    "--manifest",
+                    str(manifest_path),
+                ],
+            )
+            self.statusBar().showMessage(
+                f"MNE worker 正在后台运行：{analysis_mode} · {source_path.name}"
+            )
+        except (KeyError, ValueError, OSError) as error:
+            self.project_page.meeg_button.setEnabled(True)
+            QMessageBox.critical(self, "无法启动 M/EEG 分析", str(error))
+
+    def _mne_process_error(self, error: QProcess.ProcessError) -> None:
+        if error != QProcess.ProcessError.FailedToStart or self._mne_process is None:
+            return
+        detail = self._mne_process.errorString()
+        self._clear_mne_process()
+        self.statusBar().showMessage("MNE worker 启动失败", 8000)
+        QMessageBox.critical(self, "MNE worker 启动失败", detail)
+
+    def _mne_process_finished(
+        self, exit_code: int, _exit_status: QProcess.ExitStatus
+    ) -> None:
+        process = self._mne_process
+        context = self._mne_context
+        if process is None or context is None:
+            return
+        standard_output = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
+        standard_error = bytes(process.readAllStandardError()).decode("utf-8", errors="replace")
+        manifest_path = Path(context["manifest_path"])
+        try:
+            if exit_code != 0:
+                detail = standard_error.strip() or standard_output.strip() or f"退出码 {exit_code}"
+                raise ValueError(detail[-4000:])
+            if not manifest_path.is_file():
+                raise ValueError("MNE worker 返回成功，但没有生成 manifest.json。")
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("MNE worker manifest 顶层必须是对象。")
+            artifacts = validate_artifacts(payload.get("artifacts", []))
+            if not artifacts:
+                raise ValueError("MNE worker 没有生成可登记的科学产物。")
+            notes = payload.get("notes", "")
+            if isinstance(notes, list):
+                notes = "；".join(str(item) for item in notes)
+            if not isinstance(notes, str):
+                raise ValueError("MNE worker notes 必须是字符串或字符串列表。")
+            status = str(payload.get("status", "PASS"))
+            if status.lower() == "success":
+                status = "PASS"
+            candidate = copy_state(self.state)
+            project = find_project(candidate, context["project_id"])
+            if project["source_path"] == context["baseline_source_path"]:
+                project["source_path"] = context["source_path"]
+            current_parameters = {
+                item["name"]: (item["value"], item["unit"])
+                for item in project["parameters"]
+            }
+            for name, value, unit in context["parameter_rows"]:
+                if current_parameters.get(name) == context["baseline_parameters"].get(name):
+                    update_parameter(candidate, context["project_id"], name, value, unit)
+            record = add_record(
+                candidate,
+                context["project_id"],
+                str(payload.get("title", "M/EEG 科学分析")),
+                status,
+                notes,
+                metrics=payload.get("metrics", []),
+                plots=payload.get("plots", []),
+                analysis=str(payload.get("analysis", "")),
+                steps=payload.get("steps", []),
+                provenance=payload.get("provenance", {}),
+                artifacts=artifacts,
+            )
+            record["parameters"] = [
+                {"name": name, "value": value, "unit": unit}
+                for name, value, unit in context["parameter_rows"]
+            ]
+            self.store.save(candidate)
+            self.state = candidate
+            self.show_project(context["project_id"])
+            self.statusBar().showMessage(
+                f"M/EEG 科学分析完成：已登记 {len(artifacts)} 个可校验产物", 8000
+            )
+        except (ValueError, OSError, json.JSONDecodeError) as error:
+            self.statusBar().showMessage("M/EEG 分析失败；未写入实验记录", 8000)
+            QMessageBox.critical(
+                self,
+                "M/EEG 分析失败",
+                f"未写入实验记录。运行目录保留用于诊断：\n{context['run_directory']}\n\n{error}",
+            )
+        finally:
+            self._clear_mne_process()
+
+    def _clear_mne_process(self) -> None:
+        process = self._mne_process
+        self._mne_process = None
+        self._mne_context = None
+        self.project_page.meeg_button.setEnabled(True)
+        if process is not None:
+            process.deleteLater()
 
     def export_data(self) -> None:
         filename, _ = QFileDialog.getSaveFileName(self, "导出 NLabSim 数据", "NLabSim-data.json", "JSON (*.json)")

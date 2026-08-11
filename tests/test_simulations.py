@@ -5,7 +5,7 @@ import unittest
 
 from nlabsim.catalog import project_metadata
 from nlabsim.model import default_state, find_project, update_parameter
-from nlabsim.simulations import RUNNERS, run_project
+from nlabsim.simulations import RUNNERS, _line_points, run_project
 
 
 class SimulationTests(unittest.TestCase):
@@ -77,6 +77,16 @@ class SimulationTests(unittest.TestCase):
             self.assertLessEqual(transition_rate, 100.0)
             self.assertGreaterEqual(dwell, 1.0)
 
+    def test_markov_run_includes_the_generated_state_trajectory(self) -> None:
+        result = run_project(find_project(default_state(), "a03-eeg-microstates"))
+        trajectory = next(
+            plot for plot in result["plots"] if plot["title"] == "生成状态序列（阶梯轨迹）"
+        )
+        points = trajectory["series"][0]["points"]
+        self.assertTrue(points)
+        self.assertLessEqual(len(points), 512)
+        self.assertIn("无序类别编码", trajectory["analysis"])
+
     def test_equal_frequency_opposite_phase_cancels(self) -> None:
         state = default_state()
         project_id = "a10-ti-envelope"
@@ -139,6 +149,15 @@ class SimulationTests(unittest.TestCase):
         )
         self.assertEqual(entered, 0.0)
         self.assertEqual(first_step, 0.0)
+
+    def test_line_envelope_keeps_narrow_transient_extrema(self) -> None:
+        samples = [0.0] * 4096
+        samples[2011] = 17.0
+        samples[2012] = -11.0
+        points = _line_points(samples, 0.001)
+        self.assertLessEqual(len(points), 512)
+        self.assertIn([2.011, 17.0], points)
+        self.assertIn([2.012, -11.0], points)
 
 
 if __name__ == "__main__":

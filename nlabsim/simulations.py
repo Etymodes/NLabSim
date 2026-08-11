@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import hashlib
 import json
 import math
@@ -84,13 +85,60 @@ def _line_points(values: list[float], x_step: float = 1.0) -> list[list[float]]:
     if not values:
         return []
     if len(values) <= 512:
-        indices = range(len(values))
+        indices: list[int] | range = range(len(values))
     else:
-        indices = [round(index * (len(values) - 1) / 511) for index in range(512)]
+        indices = [0]
+        bin_count = 255
+        for bin_index in range(bin_count):
+            start = bin_index * len(values) // bin_count
+            stop = (bin_index + 1) * len(values) // bin_count
+            window = values[start:stop]
+            minimum = start + min(range(len(window)), key=window.__getitem__)
+            maximum = start + max(range(len(window)), key=window.__getitem__)
+            indices.extend(sorted({minimum, maximum}))
+        indices.append(len(values) - 1)
+        indices = sorted(set(indices))
     return [[index * x_step, values[index]] for index in indices]
 
 
-def _spectrum_points(
+def _state_trace_points(states: list[int]) -> tuple[list[list[float]], bool]:
+    """Return an exact step trace when small, otherwise a declared modal-bin summary."""
+
+    if not states:
+        return [], False
+    segments: list[tuple[int, int, int]] = []
+    start = 0
+    for index in range(1, len(states) + 1):
+        if index == len(states) or states[index] != states[start]:
+            segments.append((start, index, states[start]))
+            start = index
+    compressed = len(segments) > 255
+    if compressed:
+        bins: list[tuple[int, int, int]] = []
+        for bin_index in range(256):
+            left = bin_index * len(states) // 256
+            right = (bin_index + 1) * len(states) // 256
+            if left == right:
+                continue
+            counts = Counter(states[left:right])
+            mode = min(counts, key=lambda state: (-counts[state], state))
+            bins.append((left, right, mode))
+        segments = []
+        for left, right, state in bins:
+            if segments and segments[-1][2] == state:
+                previous = segments[-1]
+                segments[-1] = (previous[0], right, state)
+            else:
+                segments.append((left, right, state))
+    points: list[list[float]] = [[float(segments[0][0]), float(segments[0][2])]]
+    for index, (_left, right, state) in enumerate(segments):
+        points.append([float(right), float(state)])
+        if index + 1 < len(segments):
+            points.append([float(right), float(segments[index + 1][2])])
+    return points[:512], compressed
+
+
+def _amplitude_projection_points(
     samples: list[float], sample_rate: float, upper_frequency: float
 ) -> list[list[float]]:
     nyquist_limit = sample_rate / 2.0 * 0.98
@@ -171,14 +219,14 @@ def _synthetic_eeg(project: dict[str, Any]) -> SimulationResult:
                 f"时域信号由 {alpha_frequency:g} Hz α 分量、{beta_frequency:g} Hz β 分量与高斯噪声叠加。RMS={rms:.4g} μV；波形只能验证合成与采样逻辑，不能代表真实导联或脑源活动。",
             ),
             line_plot(
-                "合成 EEG 幅度谱",
+                "合成 EEG 离散频率幅值投影",
                 "频率",
                 "幅值",
                 "μV",
                 [
                     {
-                        "name": "单通道幅度谱",
-                        "points": _spectrum_points(
+                        "name": "单通道幅值投影",
+                        "points": _amplitude_projection_points(
                             samples,
                             sample_rate,
                             max(alpha_frequency, beta_frequency) * 2.0,
@@ -200,10 +248,12 @@ def _microstate_markov(project: dict[str, Any]) -> SimulationResult:
     state = 0
     counts = [0] * state_count
     transition_counts = [[0] * state_count for _ in range(state_count)]
+    state_sequence: list[int] = []
     transitions = 0
     dwell_lengths: list[int] = []
     dwell = 0
     for index in range(steps):
+        state_sequence.append(state)
         counts[state] += 1
         dwell += 1
         if index < steps - 1 and generator.random() > self_transition:
@@ -217,6 +267,12 @@ def _microstate_markov(project: dict[str, Any]) -> SimulationResult:
     dwell_lengths.append(dwell)
     probabilities = [count / steps for count in counts if count]
     entropy = -sum(probability * math.log2(probability) for probability in probabilities)
+    state_points, state_points_compressed = _state_trace_points(state_sequence)
+    state_display_note = (
+        "状态切换过密，图中每个时间箱显示该箱的众数状态；占有率和转移指标仍由完整序列计算。"
+        if state_points_compressed
+        else "阶梯点完整保留本次生成序列的每个连续驻留段。"
+    )
     return {
         "title": "EEG 微状态转移预演",
         "status": "PASS",
@@ -228,6 +284,14 @@ def _microstate_markov(project: dict[str, Any]) -> SimulationResult:
             _metric("访问状态", len(probabilities), "个"),
         ],
         "plots": [
+            line_plot(
+                "生成状态序列（阶梯轨迹）",
+                "样本索引",
+                "状态索引（A=0，B=1，…）",
+                "",
+                [{"name": "生成状态", "points": state_points}],
+                f"{state_display_note} 状态索引只是无序类别编码，纵向距离没有定量含义；该轨迹来自抽象 Markov 链，不是从 EEG 头皮拓扑拟合的微状态。",
+            ),
             bar_plot(
                 "微状态占有率",
                 "微状态",
@@ -247,6 +311,7 @@ def _microstate_markov(project: dict[str, Any]) -> SimulationResult:
                 [chr(65 + index) for index in range(state_count)],
                 transition_counts,
                 "非对角元素记录状态切换次数；对角线为零是因为自保持未作为显式转移计数。真实 EEG 微状态还需要拓扑聚类与标签对齐。",
+                scale="sequential",
             ),
         ],
     }
@@ -448,6 +513,7 @@ def _cap_states(project: dict[str, Any]) -> SimulationResult:
                 [f"S{index + 1}" for index in range(state_count)],
                 prototypes,
                 "热图展示预先设定的合成 CAP 原型，而非从数据聚类得到的模式；状态分离比只能用于核对噪声与真值原型的可分程度。",
+                scale="diverging",
             ),
             bar_plot(
                 "CAP 状态占有率",
@@ -629,7 +695,9 @@ def _vep_signal(project: dict[str, Any]) -> SimulationResult:
                 [
                     {
                         "name": "单通道幅度谱",
-                        "points": _spectrum_points(samples, sample_rate, frequency * 3.0),
+                        "points": _amplitude_projection_points(
+                            samples, sample_rate, frequency * 3.0
+                        ),
                     }
                 ],
                 "幅度谱应在刺激基频和二次谐波附近形成峰值；该投影谱用于合成信号质控，不等同于研究级 PSD 或统计显著性检验。",
@@ -704,6 +772,7 @@ def _vep_decoder(project: dict[str, Any]) -> SimulationResult:
                 [f"{frequency:g} Hz" for frequency in candidates],
                 confusion,
                 f"四个频率各含 {trials // len(candidates)} 个平衡试次，整体正确率={100.0 * accuracy:.4g}%。混淆矩阵验证单频投影基线，不代表 CCA/FBCCA/TRCA 的性能。",
+                scale="sequential",
             )
         ],
     }

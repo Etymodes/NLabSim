@@ -388,26 +388,51 @@ class PlotCanvas(QWidget):
             return
         area = body.adjusted(98, 12, -138, -88)
         flat = [float(value) for row in values for value in row]
-        maximum = max((abs(value) for value in flat), default=0.0) or 1.0
+        inferred_lower = min(flat, default=0.0)
+        inferred_upper = max(flat, default=1.0)
+        scale = plot.get("scale") or (
+            "diverging" if inferred_lower < 0 < inferred_upper else "sequential"
+        )
+        if scale == "diverging" and "vmin" not in plot:
+            limit = max(abs(inferred_lower), abs(inferred_upper), 1e-15)
+            lower, upper = -limit, limit
+        else:
+            lower = float(plot.get("vmin", inferred_lower))
+            upper = float(plot.get("vmax", inferred_upper))
+        if math.isclose(lower, upper, rel_tol=0.0, abs_tol=1e-15):
+            upper = lower + 1.0
+
+        def heat_color(value: float) -> QColor:
+            if scale == "sequential":
+                fraction = min(1.0, max(0.0, (value - lower) / (upper - lower)))
+                start = QColor("#f7fbff")
+                endpoint = QColor("#08519c")
+            elif value < 0:
+                fraction = min(1.0, max(0.0, value / lower)) if lower < 0 else 0.0
+                start = QColor("#ffffff")
+                endpoint = QColor("#2166ac")
+            else:
+                fraction = min(1.0, max(0.0, value / upper)) if upper > 0 else 0.0
+                start = QColor("#ffffff")
+                endpoint = QColor("#b2182b")
+            return QColor(
+                round(start.red() + (endpoint.red() - start.red()) * fraction),
+                round(start.green() + (endpoint.green() - start.green()) * fraction),
+                round(start.blue() + (endpoint.blue() - start.blue()) * fraction),
+            )
+
         cell_width = area.width() / len(columns)
         cell_height = area.height() / len(rows)
         for row_index, row in enumerate(values):
             for column_index, raw_value in enumerate(row):
                 value = float(raw_value)
-                strength = min(1.0, abs(value) / maximum)
-                endpoint = QColor("#2166ac") if value < 0 else QColor("#b2182b")
-                color = QColor(
-                    round(255 + (endpoint.red() - 255) * strength),
-                    round(255 + (endpoint.green() - 255) * strength),
-                    round(255 + (endpoint.blue() - 255) * strength),
-                )
                 cell = QRectF(
                     area.left() + column_index * cell_width,
                     area.top() + row_index * cell_height,
                     cell_width,
                     cell_height,
                 )
-                painter.fillRect(cell, color)
+                painter.fillRect(cell, heat_color(value))
                 if min(cell_width, cell_height) >= 7:
                     painter.setPen(QPen(QColor("#ffffff"), 0.5))
                     painter.drawRect(cell)
@@ -443,32 +468,31 @@ class PlotCanvas(QWidget):
         steps = max(2, int(legend.height()))
         for index in range(steps):
             fraction = index / (steps - 1)
-            value = maximum * (1.0 - 2.0 * fraction)
-            strength = abs(value) / maximum
-            endpoint = QColor("#2166ac") if value < 0 else QColor("#b2182b")
-            color = QColor(
-                round(255 + (endpoint.red() - 255) * strength),
-                round(255 + (endpoint.green() - 255) * strength),
-                round(255 + (endpoint.blue() - 255) * strength),
+            value = upper - fraction * (upper - lower)
+            painter.fillRect(
+                QRectF(legend.left(), legend.top() + index, legend.width(), 1.2),
+                heat_color(value),
             )
-            painter.fillRect(QRectF(legend.left(), legend.top() + index, legend.width(), 1.2), color)
         painter.setPen(_TEXT)
         painter.drawRect(legend)
         legend_width = max(50.0, body.right() - legend.right() - 4)
         painter.drawText(
             QRectF(legend.right() + 6, legend.top() - 10, legend_width, 22),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            _number_text(maximum),
+            _number_text(upper),
         )
-        painter.drawText(
-            QRectF(legend.right() + 6, legend.center().y() - 11, legend_width, 22),
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            "0",
-        )
+        if scale == "diverging":
+            zero_fraction = upper / (upper - lower)
+            zero_y = legend.top() + zero_fraction * legend.height()
+            painter.drawText(
+                QRectF(legend.right() + 6, zero_y - 11, legend_width, 22),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                "0",
+            )
         painter.drawText(
             QRectF(legend.right() + 6, legend.bottom() - 12, legend_width, 22),
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-            _number_text(-maximum),
+            _number_text(lower),
         )
         legend_label = _label_with_unit(plot["value_label"], plot["unit"])
         painter.drawText(

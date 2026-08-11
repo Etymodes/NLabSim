@@ -2,7 +2,7 @@
 
 NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管理神经工程项目、详细参数、实验流程、运行记录、科学图形与学术解释。它不替代 MATLAB、k-Wave、PROTEUS、SimNIBS、fMRIPrep 等研究级引擎。
 
-当前源码版本为 `0.3.0`。目录包含 A 13 项、B 17 项、C 10 项、D 12 项，共 52 项；全部项目都有结构化参数和实验流程，其中 14 项提供不增加科学计算依赖的确定性内置降阶模型。
+当前源码版本为 `0.4.0`。目录包含 A 13 项、B 17 项、C 10 项、D 12 项，共 52 项；全部项目都有结构化参数和实验流程，其中 14 项提供只依赖标准库的确定性内置降阶模型。真实多通道 EEG/MEG 分析由独立 MNE worker 执行，需安装 `neuro` 可选依赖并提供真实数据文件。
 
 > A/B/C/D 是组内映射，不是公开网页中的官方分组名称。公开资料只用来核实研究方向、论文与工具边界。
 
@@ -11,12 +11,14 @@ NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管�
 - 使用项目 Logo 的欢迎页、窗口图标和 Windows 桌面快捷方式图标。
 - 52 项任务目录、A/B/C/D 分组过滤与项目详情。
 - 每项显示任务类型、阶段、输入、输出、依赖、可信边界与公开依据。
-- 52 项共 518 个详细参数字段，按数值、整数、选项、布尔、文件、目录和文本显示默认值、单位、范围、步长、分区与学术说明。
+- 52 项共 550 个详细参数字段，按数值、整数、选项、布尔、文件、目录和文本显示默认值、单位、范围、步长、分区与学术说明。
 - 52 项各有 4 步“原理—输入—计算/操作—输出—分析边界”结构；14 个内置模型的每次真实运行另保存 5 个带实际参数和指标的计算步骤。
 - 14 个内置降阶模型可从 Qt 直接运行；参数快照、参数 SHA-256、运行器、版本、指标、过程、图形和总体分析作为一条实验记录原子保存。
 - 参数单位只读；非法数值、错误单位、`NaN`、`Inf`、布尔指标和跨字段运行约束会被拒绝。
 - 结果图支持折线、散点、正负柱状图、对称热图和加权网络；图旁显示学术解释与适用边界。
 - 屏幕和导出共用同一 Qt 绘制路径；支持高分辨率 PNG、无损 SVG、结构化 JSON 和跨记录 CSV。
+- A02 通过 MNE-Python/Matplotlib 从真实 MNE 文件生成多通道 stacked raw、sensor layout、PSD、ERP/ERF 蝶形图与 GFP/RMS、evoked image/joint topomap 或 TFR；EEG、磁强计、梯度计始终分单位展示。兼容矩阵为 `raw_qc=Raw`、`psd=Raw/Epochs`、`evoked=Raw/Epochs/Evoked`、`tfr=Raw/Epochs`。`raw_qc` 直接查看源文件 samples，其余模式才在内存副本上预处理。Raw 分段的 `events_file` 仅接受 `mne.read_events` 可读的 MNE events 文件，留空则使用 `Raw.annotations`；Raw/Epochs 的 `event_id=all` 会显式合并全部可用条件，多条件 Evoked 必须指定精确 condition 名或零基索引；v0.4 不解析任意 TSV/CSV 事件表。
+- PySide6 负责项目、参数、任务状态和 artifact 索引。A02 v0.4 当前只输出科学 PNG、自包含 MNE HTML 和 JSON manifest；不会保存派生 FIF/HDF5/CSV/TSV/PDF/SVG。源文件和这些输出留在外部目录，`data.json` 只保存引用、哈希、参数和摘要。
 - 研究级外部任务只登记依赖与状态，不显示虚假的“运行成功”。
 - 本地 JSON 导入/导出；导入前确认并自动保留 `.before-import-时间戳.json`。
 - JSON 语法损坏会备份为 `.corrupt-时间戳.json` 后恢复；不支持的 schema 会停止并保留原文件。
@@ -28,10 +30,10 @@ NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管�
 
 | ID | 任务 | 当前能力 |
 |---|---|---|
-| A01 | 合成 EEG 节律与噪声 | 内置降阶可运行 |
-| A02 | EEG 状态、ERP 与时频分析 | 独立科学 Python 环境待接入 |
-| A03 | EEG 微状态转移降阶预演 | 内置 Markov 模型，不生成真实拓扑 |
-| A04 | EEG 前向模型与逆向源定位 | MNE / SimNIBS 外部流程 |
+| A01 | 单通道合成 EEG 节律与噪声 | 内置降阶可运行；幅值投影不是 PSD |
+| A02 | EEG / MEG 多通道质量控制、频谱与诱发响应 | v0.4 MNE worker 可运行；需 `neuro` 可选依赖和真实文件 |
+| A03 | 离散脑状态转移降阶预演 | 内置 Markov 状态带、占有率和转移计数；不生成头皮拓扑 |
+| A04 | EEG / MEG 前向模型与逆向源定位 | MNE 外部流程已登记，尚未接入执行 |
 | A05 | 神经反馈一阶闭环预演 | 内置单向非负控制；目标不得低于初值 |
 | A06 | 闭环指令链软件在环 | 协议待实现；具体设备场景归 C 组 |
 | A07 | tACS / TES / TI 波形与协议 | 协议模型待实现 |
@@ -120,6 +122,12 @@ py -3.11 -m venv .venv
 & .\.venv\Scripts\python.exe -m nlabsim
 ```
 
+要运行 A02 真实 EEG/MEG 分析，改用：
+
+```powershell
+& .\.venv\Scripts\python.exe -m pip install -e ".[neuro]"
+```
+
 ## 验证
 
 ```powershell
@@ -129,16 +137,16 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 & .\.venv\Scripts\python.exe scripts\qt_smoke.py
 ```
 
-v0.3.0 当前包含 64 项单元/回归测试。Augusta Qt 冒烟会逐项核对 52 项参数和静态流程，运行 A01/A03/B09，持久化并反读学术分析与动态步骤，并实际导出 line、scatter、bar、heatmap、network 的 PNG/SVG。
+验证必须覆盖 52 项目录、550 个参数、77 个可视化规格和 208 个静态流程。Qt 冒烟继续验证内置图；A02 另以真实或受跟踪测试 FIF 验证 MNE worker、分类型图形、artifact manifest 和失败不写入语义。
 
 ## 数据与安全边界
 
 - 默认数据：`%LOCALAPPDATA%\NLabSim\data.json`。
-- JSON 保存参数、少量下采样绘图数据、结论、学术分析、流程和来源信息。大型 `.mat`、NIfTI、声场矩阵、模型权重、视频和缓存继续放在项目目录，后续由路径与哈希引用。
+- JSON 保存参数、少量下采样绘图数据、结论、学术分析、流程和来源信息。大型源 `.fif`、`.h5`、`.mat`、NIfTI、声场矩阵、模型权重、视频和缓存继续放在项目目录，只由路径与 SHA-256 引用；A02 v0.4 的新增输出严格限于 PNG、自包含 HTML 和 JSON manifest。
 - 内置模型不用于患者诊断、疗效判断、BBB 是否开放或安全剂量决策。
 - EEG/VEP runner 检查 Nyquist；干涉模型处理同频相位；内置计算设工作量上限，避免极端参数长期冻结 GUI。
 - Qt 图支持正负值，同名不同单位的指标不会混在同一序列；跨记录连线和散点会明确提醒它们不自动构成连续过程、显著性或因果证据。
-- 当前 14 个内置模型不需要额外绘图库。MNE、SimNIBS、NIfTI、三维声场和视频等专门视图只在相应外部适配器真正接入后增加，避免把未执行的引擎结果伪装成 Qt 图。
+- 14 个内置降阶模型继续使用轻量 Qt 图。A02 的真实多通道 M/EEG 图使用 MNE/Matplotlib 的领域原生绘图；A04、SimNIBS、NIfTI、三维声场和视频等仍须等对应执行适配器真实接入后才能展示结果。
 - 后续外部适配器应使用 Qt `QProcess`、固定入口脚本和参数白名单，并保留日志、取消、超时与结果哈希。
 
 ## 公开方向依据
@@ -149,5 +157,9 @@ v0.3.0 当前包含 64 项单元/回归测试。Augusta Qt 冒烟会逐项核对
 - [索鼎杰教师页](https://smt.bit.edu.cn/szdw/jsml/bssds/ab6f75b02c234182baa8d56976578afd.htm)
 - [PROTEUS 官方仓库](https://github.com/PROTEUS-SIM/PROTEUS)
 - [k-Wave 1.4.1](https://www.mathworks.com/matlabcentral/fileexchange/120178-k-wave)
+- [MNE-Python：M/EEG 分析总览](https://mne.tools/stable/auto_tutorials/intro/10_overview.html)
+- [MNE-Python：Raw 波形、PSD 与传感器布局](https://mne.tools/stable/auto_tutorials/raw/40_visualize_raw.html)
+- [MNE-Python：传感器空间时频分析](https://mne.tools/stable/auto_tutorials/time-freq/20_sensors_time_frequency.html)
+- [MNE-Python：前向模型](https://mne.tools/stable/auto_tutorials/forward/30_forward.html)
 
 每个项目的具体公开依据可在 NLabSim 项目详情中打开。

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 import math
+from pathlib import Path
+import tempfile
 
 from nlabsim.model import (
     add_record,
@@ -15,6 +17,8 @@ from nlabsim.model import (
     validate_state,
 )
 from nlabsim.simulations import run_project
+from nlabsim.scientific_artifacts import hash_path
+from nlabsim.storage import JsonStore
 
 
 class ModelTests(unittest.TestCase):
@@ -106,6 +110,52 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(record["analysis"], result["analysis"])
         self.assertEqual(record["steps"], result["steps"])
         self.assertEqual(record["provenance"], result["provenance"])
+
+    def test_artifact_record_validates_and_round_trips(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input_raw.fif"
+            output = root / "raw-stacked.png"
+            source.write_bytes(b"temporary M/EEG source")
+            output.write_bytes(b"\x89PNG\r\n\x1a\nscientific artifact")
+            artifact = {
+                "id": "raw-stacked",
+                "step_id": "inspect-raw",
+                "kind": "raw_stacked",
+                "title": "EEG 多通道堆叠图",
+                "path": str(output),
+                "sha256": hash_path(output),
+                "mime_type": "image/png",
+                "analysis": "该图用于识别坏道、共同伪迹和异常振幅，不代替统计推断。",
+                "source": {
+                    "path": str(source),
+                    "sha256": hash_path(source),
+                    "object_type": "mne.io.Raw",
+                },
+                "metadata": {
+                    "sfreq_hz": 1000.0,
+                    "channel_counts": {"eeg": 64},
+                    "bads": ["EEG 013"],
+                },
+            }
+            state = default_state()
+            record = add_record(
+                state,
+                "a02-eeg-state-analysis",
+                "M/EEG artifact roundtrip",
+                "PASS",
+                "file-backed",
+                artifacts=[artifact],
+            )
+            validate_state(state)
+            self.assertEqual(record["artifacts"], [artifact])
+
+            store = JsonStore(root / "data.json")
+            store.save(state)
+            loaded = store.load()
+            loaded_project = find_project(loaded, "a02-eeg-state-analysis")
+            loaded_record = next(item for item in loaded_project["records"] if item["id"] == record["id"])
+            self.assertEqual(loaded_record["artifacts"], [artifact])
 
     def test_parameter_scatter_uses_record_parameter_snapshot(self) -> None:
         state = default_state()

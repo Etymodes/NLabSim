@@ -117,12 +117,30 @@ def _validate_bar(plot: dict[str, Any], context: str) -> None:
 
 
 def _validate_heatmap(plot: dict[str, Any], context: str) -> None:
-    _common(
-        plot,
-        "heatmap",
-        {"x_label", "y_label", "value_label", "unit", "column_labels", "row_labels", "values"},
-        context,
-    )
+    required = {
+        "kind",
+        "title",
+        "analysis",
+        "x_label",
+        "y_label",
+        "value_label",
+        "unit",
+        "column_labels",
+        "row_labels",
+        "values",
+    }
+    optional = {"scale", "vmin", "vmax"}
+    actual = set(plot)
+    if not required <= actual or actual - required - optional:
+        missing = ", ".join(sorted(required - actual)) or "无"
+        extra = ", ".join(sorted(actual - required - optional)) or "无"
+        raise ValueError(f"{context}字段无效；缺少：{missing}；多余：{extra}")
+    if plot["kind"] != "heatmap":
+        raise ValueError(f"{context}类型必须为 heatmap")
+    _string(plot["title"], f"{context}标题")
+    analysis = _string(plot["analysis"], f"{context}学术分析")
+    if not analysis.strip():
+        raise ValueError(f"{context}必须提供学术分析")
     _string(plot["x_label"], f"{context}横轴标签")
     _string(plot["y_label"], f"{context}纵轴标签")
     _string(plot["value_label"], f"{context}数值标签")
@@ -145,6 +163,20 @@ def _validate_heatmap(plot: dict[str, Any], context: str) -> None:
             raise ValueError(f"{row_context}列数必须与列标签数量一致")
         for column_index, value in enumerate(row, start=1):
             _number(value, f"{row_context}第 {column_index} 个数值")
+    scale = plot.get("scale")
+    if scale is not None and scale not in {"sequential", "diverging"}:
+        raise ValueError(f"{context}色标类型必须为 sequential 或 diverging")
+    vmin = plot.get("vmin")
+    vmax = plot.get("vmax")
+    if (vmin is None) != (vmax is None):
+        raise ValueError(f"{context}必须同时提供 vmin 与 vmax")
+    if vmin is not None and vmax is not None:
+        lower = float(_number(vmin, f"{context} vmin"))
+        upper = float(_number(vmax, f"{context} vmax"))
+        if lower >= upper:
+            raise ValueError(f"{context} vmin 必须小于 vmax")
+        if scale == "diverging" and not lower < 0 < upper:
+            raise ValueError(f"{context}发散色标必须跨越零点")
 
 
 def _validate_network(plot: dict[str, Any], context: str) -> None:
@@ -274,6 +306,10 @@ def heatmap_plot(
     row_labels: list[str],
     values: list[list[float | int]],
     analysis: str,
+    *,
+    scale: str | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
 ) -> Plot:
     payload: Plot = {
         "kind": "heatmap",
@@ -287,6 +323,11 @@ def heatmap_plot(
         "values": values,
         "analysis": analysis,
     }
+    if scale is not None:
+        payload["scale"] = scale
+    if vmin is not None or vmax is not None:
+        payload["vmin"] = vmin
+        payload["vmax"] = vmax
     return validate_plots([payload])[0]
 
 

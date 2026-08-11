@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QUrl, Qt
+from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 from .model import metric_series, ordered_records, parameter_scatter_series
 from .plots import bar_plot, line_plot, scatter_plot
 from .plot_widget import PlotCanvas
+from .scientific_artifacts import verify_artifact
 from .workflow_widget import WorkflowWidget
 
 
@@ -77,6 +79,46 @@ class VisualizationPanel(QWidget):
         result_layout.addLayout(result_body, 1)
         self.tabs.addTab(result_page, "实验结果图")
 
+        artifact_page = QWidget()
+        artifact_layout = QVBoxLayout(artifact_page)
+        artifact_controls = QHBoxLayout()
+        artifact_controls.addWidget(QLabel("实验记录"))
+        self.artifact_record = QComboBox()
+        self.artifact_record.currentIndexChanged.connect(self._refresh_artifacts)
+        artifact_controls.addWidget(self.artifact_record, 1)
+        artifact_controls.addWidget(QLabel("科学产物"))
+        self.artifact_item = QComboBox()
+        self.artifact_item.currentIndexChanged.connect(self._show_artifact)
+        artifact_controls.addWidget(self.artifact_item, 1)
+        self.artifact_open = QPushButton("打开产物")
+        self.artifact_verify = QPushButton("校验 SHA-256")
+        self.artifact_open.clicked.connect(self._open_artifact)
+        self.artifact_verify.clicked.connect(self._verify_artifact)
+        artifact_controls.addWidget(self.artifact_open)
+        artifact_controls.addWidget(self.artifact_verify)
+        artifact_layout.addLayout(artifact_controls)
+        self.artifact_status = QLabel()
+        self.artifact_status.setStyleSheet("color: #60717e;")
+        self.artifact_status.setWordWrap(True)
+        artifact_layout.addWidget(self.artifact_status)
+        artifact_body = QHBoxLayout()
+        self.artifact_preview = QLabel("当前没有 M/EEG 科学产物")
+        self.artifact_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.artifact_preview.setMinimumSize(560, 360)
+        self.artifact_preview.setStyleSheet("background: white; border: 1px solid #dfe7ef;")
+        artifact_body.addWidget(self.artifact_preview, 3)
+        artifact_text_column = QVBoxLayout()
+        artifact_text_title = QLabel("方法、单位与可复现元数据")
+        artifact_text_title.setStyleSheet("font-weight: 600; color: #145f82;")
+        self.artifact_details = QTextEdit()
+        self.artifact_details.setReadOnly(True)
+        self.artifact_details.setMinimumWidth(360)
+        artifact_text_column.addWidget(artifact_text_title)
+        artifact_text_column.addWidget(self.artifact_details, 1)
+        artifact_body.addLayout(artifact_text_column, 2)
+        artifact_layout.addLayout(artifact_body, 1)
+        self.tabs.addTab(artifact_page, "M/EEG 科学产物")
+
         trend_page = QWidget()
         trend_layout = QVBoxLayout(trend_page)
         trend_controls = QHBoxLayout()
@@ -113,7 +155,7 @@ class VisualizationPanel(QWidget):
         self.trend_canvas = PlotCanvas()
         trend_body.addWidget(self.trend_canvas, 3)
         trend_analysis_column = QVBoxLayout()
-        trend_analysis_title = QLabel("学术性趋势分析")
+        trend_analysis_title = QLabel("描述性运行记录对比（非推断统计）")
         trend_analysis_title.setStyleSheet("font-weight: 600; color: #145f82;")
         self.trend_analysis = QTextEdit()
         self.trend_analysis.setReadOnly(True)
@@ -122,7 +164,7 @@ class VisualizationPanel(QWidget):
         trend_analysis_column.addWidget(self.trend_analysis, 1)
         trend_body.addLayout(trend_analysis_column, 2)
         trend_layout.addLayout(trend_body, 1)
-        self.tabs.addTab(trend_page, "跨记录分析")
+        self.tabs.addTab(trend_page, "运行记录对比")
 
         process_page = QWidget()
         process_layout = QVBoxLayout(process_page)
@@ -164,11 +206,122 @@ class VisualizationPanel(QWidget):
         self._project = project
         self._metadata = metadata
         self._populate_result_records()
+        self._populate_artifact_records()
         self._populate_process_records()
         self._populate_metrics()
         self._populate_parameters()
         self._populate_expected()
         self._refresh_trend()
+
+    def _populate_artifact_records(self) -> None:
+        self.artifact_record.blockSignals(True)
+        self.artifact_record.clear()
+        records = [
+            record
+            for record in reversed(ordered_records(self._project or {}))
+            if record.get("artifacts")
+        ]
+        for record in records:
+            self.artifact_record.addItem(record["title"], record["id"])
+        self.artifact_record.blockSignals(False)
+        self._refresh_artifacts()
+
+    def _selected_artifact_record(self) -> dict[str, Any] | None:
+        if self._project is None:
+            return None
+        record_id = self.artifact_record.currentData()
+        return next(
+            (record for record in self._project["records"] if record["id"] == record_id),
+            None,
+        )
+
+    def _selected_artifact(self) -> dict[str, Any] | None:
+        record = self._selected_artifact_record()
+        index = self.artifact_item.currentData()
+        if record is None or not isinstance(index, int):
+            return None
+        artifacts = record.get("artifacts", [])
+        return artifacts[index] if 0 <= index < len(artifacts) else None
+
+    def _refresh_artifacts(self) -> None:
+        record = self._selected_artifact_record()
+        self.artifact_item.blockSignals(True)
+        self.artifact_item.clear()
+        if record is not None:
+            for index, artifact in enumerate(record.get("artifacts", [])):
+                self.artifact_item.addItem(
+                    f"{artifact['title']} · {artifact['kind']}",
+                    index,
+                )
+        self.artifact_item.blockSignals(False)
+        self._show_artifact()
+
+    def _show_artifact(self) -> None:
+        artifact = self._selected_artifact()
+        self.artifact_preview.clear()
+        if artifact is None:
+            self.artifact_preview.setText(
+                "当前没有由真实 MNE 数据链生成的科学产物；配置页不会伪造结果。"
+            )
+            self.artifact_details.clear()
+            self.artifact_status.setText("尚无 M/EEG artifact manifest。")
+            self.artifact_open.setEnabled(False)
+            self.artifact_verify.setEnabled(False)
+            return
+        path = Path(artifact["path"])
+        if artifact["mime_type"] == "image/png" and path.is_file():
+            pixmap = QPixmap(str(path))
+            if not pixmap.isNull():
+                self.artifact_preview.setPixmap(
+                    pixmap.scaled(
+                        900,
+                        620,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+            else:
+                self.artifact_preview.setText("PNG 无法读取；可打开文件或执行哈希校验。")
+        else:
+            self.artifact_preview.setText(
+                "该产物使用外部科学格式；点击“打开产物”查看完整 MNE 报告或原始文件。"
+            )
+        metadata = json.dumps(artifact.get("metadata", {}), ensure_ascii=False, indent=2)
+        source = artifact.get("source", {})
+        self.artifact_details.setPlainText(
+            f"{artifact['analysis']}\n\n"
+            f"产物路径：{artifact['path']}\n"
+            f"产物 SHA-256：{artifact['sha256']}\n"
+            f"MIME：{artifact['mime_type']}\n"
+            f"流程步骤：{artifact['step_id']}\n\n"
+            f"输入：{source.get('path', '—')}\n"
+            f"输入类型：{source.get('object_type', '—')}\n"
+            f"输入 SHA-256：{source.get('sha256', '—')}\n\n"
+            f"科学元数据\n{metadata}"
+        )
+        state = "文件存在，尚未重新计算哈希" if path.is_file() else "文件缺失或已移动"
+        self.artifact_status.setText(f"{artifact['kind']} · {state}")
+        self.artifact_open.setEnabled(path.exists())
+        self.artifact_verify.setEnabled(True)
+
+    def _open_artifact(self) -> None:
+        artifact = self._selected_artifact()
+        if artifact is None:
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(artifact["path"]).resolve())))
+
+    def _verify_artifact(self) -> None:
+        artifact = self._selected_artifact()
+        if artifact is None:
+            return
+        result = verify_artifact(artifact)
+        labels = {
+            "verified": "SHA-256 与记录一致",
+            "missing": "文件缺失",
+            "hash_mismatch": "SHA-256 不一致；文件可能已改变",
+            "invalid": "artifact manifest 无效",
+        }
+        self.artifact_status.setText(labels.get(result["status"], result["status"]))
 
     def _populate_process_records(self) -> None:
         self.process_record.blockSignals(True)

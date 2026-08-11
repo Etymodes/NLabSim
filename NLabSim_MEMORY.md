@@ -9,10 +9,11 @@ NLabSim（NeuroLab Simulation）是语颂源参与的神经工程与生物医学
 固定产品约束：
 
 - Windows 本地桌面应用；Python 3.11+、PySide6、Qt Widgets。
-- 不使用网页、WebView、Electron、数据库、Matplotlib 或动态插件系统。
+- PySide6/Qt Widgets 是工作台 shell；不使用网页、WebView、Electron、数据库或动态插件系统。
+- 轻量内置降阶结果可继续用 Qt 原生绘图；真实多通道 M/EEG 使用独立 MNE-Python/Matplotlib worker 生成领域标准 artifacts，再由 Qt 索引、预览和打开。禁止为了“全 Qt”重画并缩水为不符合学术惯例的替代图。
 - 数据原子保存到 `%LOCALAPPDATA%\NLabSim\data.json`。
-- 大型结果继续留在外部项目目录；以后用路径和 SHA-256 引用，不塞进 JSON。
-- 外部进程以后使用 Qt `QProcess`、固定入口与参数白名单，不拼 shell 命令，不阻塞 GUI。
+- 大型原始数据和研究 artifacts 留在外部项目目录；用路径和 SHA-256 引用，不塞进应用状态。A02 v0.4 当前只生成科学 PNG、自包含 MNE HTML 和 JSON manifest，不生成派生 FIF/HDF5/CSV/TSV/PDF/SVG；这些格式只能作为后续适配器的预期能力。
+- 外部进程使用 Qt `QProcess`、固定入口与参数白名单，不拼 shell 命令，不阻塞 GUI；A02 MNE worker 是 v0.4 首个落地实例。
 
 ## 2. Augusta 已验证基线：v0.1.6
 
@@ -109,7 +110,23 @@ A/B 的主要公开方向依据来自闫天翼、裴广盈、刘田田教师页�
 - 内置结果保存有限、下采样的绘图数据；大型外部 artifacts 继续只存外部文件，后续用路径和哈希引用。
 - C02 已改为四类各 6 次的平衡基准和 4×4 混淆矩阵；C03 命令输出率使用 `step`、有效 ITR 使用独立 `selection_interval`；C05 同一步干预去重，干预率不超过 100%。
 
-当前未增加 Matplotlib 或其他重量级绘图库。MNE、SimNIBS、NIfTI、三维体场、视频等专门视图应随真实外部适配器一起加入，不能先展示伪结果。
+v0.3.0 当时尚未增加 Matplotlib 或其他重量级绘图库；这是历史实现状态，不再是永久限制。自 v0.4.0 起，真实多通道 M/EEG 允许并要求使用 MNE-Python/Matplotlib 的领域原生图形；尚未接入的 A04、SimNIBS、NIfTI、三维体场和视频仍不能展示伪结果。
+
+### 4.6 v0.4.0 M/EEG 学术可视化边界
+
+本轮在不新增目录、不改变 52 项 ID 和 A13/B17/C10/D12 计数的前提下重划 A01–A04：
+
+- A01 只是单通道 α/β 正弦加高斯噪声。其频率图是离散正弦/余弦幅值投影扫描，单位 μV；不是多通道 EEG，也不是 Welch/多锥 PSD 或 μV²/Hz。
+- A02 是真实文件驱动的 EEG/MEG 多通道工作台。v0.4 MNE worker 在安装 `neuro` 可选依赖并提供真实 Raw/Epochs/Evoked 文件后可运行；EEG、磁强计 `mag`、梯度计 `grad` 必须分别 pick、缩放、绘图和汇总。
+- A02 的 v0.4 标准 artifacts 为：按 channel type 分开的 stacked raw、sensor layout、PSD、ERP/ERF butterfly + EEG GFP/MEG RMS、evoked image/joint topomap 或 TFR PNG，另加内嵌 PNG 的自包含 MNE HTML 与单一 JSON/SHA-256 manifest。当前不保存派生 FIF/HDF5、Spectrum、Evoked、AverageTFR、CSV、TSV、PDF 或 SVG。
+- `raw_qc` 直接显示源文件 samples，只增加坏道标记和显示缩放；滤波、EEG 重参考、已有 SSP、坏道排除、重采样、epoch/baseline 与拒绝阈值只作用于 `psd`、`evoked`、`tfr` 的内存副本。源文件始终不改写。
+- Raw 分段的 `events_file` 只通过 `mne.read_events` 读取 MNE events 文件（如 `-eve.fif`/`.eve`）；留空时使用 `Raw.annotations`。v0.4 不解析任意 TSV/CSV 事件表。
+- A02 的参数契约覆盖源对象类型、MNE 文件、事件、通道 picks、显示窗、滤波/参考/伪迹策略、epoch/baseline 和分类型拒绝阈值、Welch/多锥 PSD、Morlet/多锥 TFR 频率/周期数/decim/基线模式以及 artifact 目录。
+- A03 只是合成 Markov 状态链；输出生成状态 ribbon、占有率和有向转移计数。它不从 M/EEG 拟合微状态，任何头皮图都属于错误表达。
+- A04 扩展为 EEG、MEG 或联合模态的 forward/inverse 配置，显式登记 head↔MRI trans、BEM、源空间、噪声协方差、rank、方向约束和可选 SourceMorph；仍是待接入 MNE 工作流，不能误标为已执行。
+- A01–A04 的目录依据使用 MNE 官方文档。不得为了响应“MEG 可视化”另造一个没有数据、协议和执行链的新 MEG 项目。
+
+v0.4 元数据总计 550 个参数、77 个可视化规格和 208 个静态流程；52 项目录及各组数量不变。
 
 ## 5. D 组当前外部项目事实
 
@@ -149,31 +166,32 @@ A/B 的主要公开方向依据来自闫天翼、裴广盈、刘田田教师页�
 - `方向占位（缺代码/数据/协议）`：有公开方向，尚不足以实现。
 - `未核实/不展示`：不进入任务目录。
 
-## 7. v0.3.0 验证账本
+## 7. 验证账本
 
-当前 Linux/scratch 验证：
+### 7.1 v0.3.0 Augusta 基线
 
-- 单元与回归测试：`64/64 PASS`。
-- `python -m compileall -q nlabsim tests scripts`：`PASS`。
-- 52 项、518 参数、68 个可视化规格、208 个静态流程逐项校验。
-- 14 个 runner 均以真实默认参数运行，结果完全确定，且每次含有限指标、非空图分析、总体分析、5 个动态步骤和来源哈希。
-- C02 平衡类别、C03 独立选择周期、C05 干预上限均有专项回归。
-- Logo 原文件哈希、ICO 多尺寸头和 Python 包资产声明均有测试。
-- 旧数据 load/import 合并、幂等和保留用户值继续覆盖。
+- 分支 `feature/visual-workbench-v0.3.0`，HEAD `70c0a0bcf1b8a5f1a7e2e7e68760371111f14c42`，主题 `feat: add visual experiment workbench and branding`。
+- 已推送到 Draft PR #1；v0.4 继续在同一分支增加普通直接子提交，不改写 v0.3 历史。
 
-当前 scratch 没有 PySide6，不能在此执行实际 Qt 绘制。v0.3 Augusta smoke 已设计为遍历 52 项参数/流程，运行 A01/A03/B09，持久化动态步骤，并实际导出五类图的 PNG/SVG；必须在提交前通过。
+### 7.2 v0.4.0 当前验证
+
+- Linux/scratch：`87/87 PASS`，其中没有安装 MNE 时 4 个真实科学绘图测试按设计 skip；`compileall PASS`。
+- MNE 1.12.1 集成检查点：`85/85 PASS`；科学测试实际覆盖 EEG 传感器坐标/annotations/topomap、Epochs TFR、mag/grad 分型与无坐标不伪造 topomap，以及 Epochs/Evoked 条件选择不静默混合。随后新增的 A03 轨迹与 TFR 报告措辞回归不依赖 MNE，并已纳入当前 87 项基础套件。
+- 52 项、550 参数、77 个可视化规格、208 个静态流程逐项校验；14 个内置 runner 继续确定性通过。
+- artifact schema、文件/目录 SHA-256、模型与 JSON 往返、MNE 失败删除旧 manifest、延迟导入、QProcess 源码边界和 PNG 预览均有回归。
+- 当前 scratch 没有 PySide6，不能在此实际运行 Qt；Windows 更新器必须在提交前执行增强 `qt_smoke.py`，包括五类 Qt 图导出和 A02 artifact 预览/哈希校验。
 
 ## 8. 发布与更新规则
 
-v0.3.0 必须：
+v0.4.0 必须：
 
-1. 仅从 Augusta 本地 `feature/abcd-simulation-catalog-v0.2.0` 的精确 HEAD `5856b08b9dedc0f296100fac26bf40c6ee2c505f` 创建 `feature/visual-workbench-v0.3.0`。
-2. 不依赖远端已有 v0.2 提交；只核验 `origin/main` 仍为 v0.1.6 根提交 `8a892e6c80cd161f78c3d270d38d481b17f04322`。
-3. 脏工作树或异常快捷方式立即停止；不 force、不 reset、不 pull、不改写已有历史。
-4. payload 使用精确文件白名单并逐文件校验；二进制 Logo/ICO 也必须比较 SHA-256/Git blob。
-5. editable 重装、64 项测试、compile 和增强 Qt smoke 全部在提交前通过；测试期间真实 `%LOCALAPPDATA%\NLabSim\data.json` 哈希必须不变。
-6. 更新提交必须是 v0.2 精确 HEAD 的单一直接子提交。默认不 push；只有显式 `-Push` 才写远端。
-7. 成功后更新桌面快捷方式图标；已有 target、arguments 或 working directory 异常时不得覆盖。
+1. 只接受 `feature/visual-workbench-v0.3.0` 的精确 v0.3 HEAD `70c0a0bcf1b8a5f1a7e2e7e68760371111f14c42`，新提交主题固定为 `feat: add M/EEG scientific workbench`，并且是该 HEAD 的单一直接子提交。
+2. 脏工作树或异常快捷方式立即停止；不 force、不 reset、不 pull、不改写已有历史。仅允许与 payload 字节一致的可识别断点续跑。
+3. payload 使用精确文件白名单并逐文件比较 SHA-256/Git blob；提交后的 diff 文件集必须与白名单完全一致。
+4. 使用 `pip install -e "[仓库路径][neuro]"` 安装 MNE/Matplotlib 可选依赖；完整测试、compile 和增强 Qt smoke 全部在提交前通过。
+5. 测试期间真实 `%LOCALAPPDATA%\NLabSim\data.json` 哈希必须不变；失败不得写入半条 M/EEG 实验记录。
+6. 默认不 push；只有显式 `-Push` 才更新同一远端分支和现有 Draft PR。
+7. 成功后反读并核验桌面快捷方式；已有 target、arguments 或 working directory 异常时不得覆盖。
 
 ## 9. 安装器故障史与永久防线
 

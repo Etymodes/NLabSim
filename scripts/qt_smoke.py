@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -11,10 +12,11 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from nlabsim.catalog import project_metadata
-from nlabsim.model import find_project, ordered_records
+from nlabsim.model import add_record, find_project, ordered_records
 from nlabsim.plot_widget import PlotCanvas
 from nlabsim.plots import scatter_plot
 from nlabsim.resources import icon_path, logo_path
+from nlabsim.scientific_artifacts import hash_path
 from nlabsim.storage import JsonStore
 from nlabsim.ui import MainWindow
 
@@ -91,6 +93,40 @@ def main() -> None:
         assert len(window.state["projects"]) == 52
         assert data_path.is_file() and data_path.parent == temporary_root
 
+        source_path = temporary_root / "a02-input_raw.fif"
+        artifact_path = temporary_root / "a02-raw-stacked.png"
+        source_path.write_bytes(b"temporary M/EEG source")
+        shutil.copyfile(logo_path(), artifact_path)
+        a02_artifact = {
+            "id": "a02-raw-stacked",
+            "step_id": "inspect-raw",
+            "kind": "raw_stacked",
+            "title": "A02 EEG/MEG 多通道堆叠图",
+            "path": str(artifact_path),
+            "sha256": hash_path(artifact_path),
+            "mime_type": "image/png",
+            "analysis": "该图用于识别坏道、共同伪迹和异常振幅，不代替统计推断。",
+            "source": {
+                "path": str(source_path),
+                "sha256": hash_path(source_path),
+                "object_type": "mne.io.Raw",
+            },
+            "metadata": {
+                "sfreq_hz": 1000.0,
+                "channel_counts": {"eeg": 64, "mag": 102, "grad": 204},
+                "bads": ["EEG 013"],
+            },
+        }
+        a02_record = add_record(
+            window.state,
+            "a02-eeg-state-analysis",
+            "A02 M/EEG 科学产物冒烟",
+            "PASS",
+            "file-backed PNG",
+            artifacts=[a02_artifact],
+        )
+        store.save(window.state)
+
         window.show_projects()
         assert window.projects_page.projects.count() == 52
         for group, expected in {"A": 13, "B": 17, "C": 10, "D": 12}.items():
@@ -132,6 +168,21 @@ def main() -> None:
 
             static_steps = _assert_steps(metadata["workflow"])
             assert window.project_page.workflow.current_step_id() == static_steps[0]["id"]
+
+        window.show_project("a02-eeg-state-analysis")
+        app.processEvents()
+        assert window.project_page.meeg_button.isVisible()
+        assert not window.project_page.run_button.isVisible()
+        artifact_panel = window.project_page.visualization
+        assert artifact_panel.artifact_record.count() == 1
+        assert artifact_panel.artifact_record.currentData() == a02_record["id"]
+        assert artifact_panel.artifact_item.count() == 1
+        assert artifact_panel.artifact_item.currentData() == 0
+        preview = artifact_panel.artifact_preview.pixmap()
+        assert preview is not None and not preview.isNull()
+        artifact_panel.artifact_verify.click()
+        app.processEvents()
+        assert artifact_panel.artifact_status.text() == "SHA-256 与记录一致"
 
         canvas = PlotCanvas()
         canvas.resize(800, 500)
@@ -178,6 +229,11 @@ def main() -> None:
         assert rendered_kinds == {"line", "scatter", "bar", "heatmap", "network"}
 
         persisted = JsonStore(data_path).load()
+        persisted_a02 = find_project(persisted, "a02-eeg-state-analysis")
+        persisted_artifact_record = next(
+            record for record in persisted_a02["records"] if record["id"] == a02_record["id"]
+        )
+        assert persisted_artifact_record["artifacts"] == [a02_artifact]
         for project_id, expected in expected_counts.items():
             persisted_project = find_project(persisted, project_id)
             assert len(persisted_project["records"]) == expected
