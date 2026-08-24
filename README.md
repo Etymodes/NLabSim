@@ -2,7 +2,7 @@
 
 NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管理神经工程项目、详细参数、实验流程、运行记录、科学图形与学术解释。它不替代 MATLAB、k-Wave、PROTEUS、SimNIBS、fMRIPrep 等研究级引擎。
 
-当前源码版本为 `0.4.0`。目录包含 A 13 项、B 17 项、C 10 项、D 12 项，共 52 项；全部项目都有结构化参数和实验流程，其中 14 项提供只依赖标准库的确定性内置降阶模型。真实多通道 EEG/MEG 分析由独立 MNE worker 执行，需安装 `neuro` 可选依赖并提供真实数据文件。
+当前源码版本为 `0.5.0`。目录包含 A 13 项、B 17 项、C 10 项、D 12 项，共 52 项；全部项目都有结构化参数和实验流程，其中 14 项提供只依赖标准库的确定性内置降阶模型。真实多通道 EEG/MEG 分析由独立 MNE worker 执行；A02 另提供首个真实 EEG 逐步实验播放器。二者都需安装 `neuro` 可选依赖并提供真实数据文件。
 
 > A/B/C/D 是组内映射，不是公开网页中的官方分组名称。公开资料只用来核实研究方向、论文与工具边界。
 
@@ -18,6 +18,9 @@ NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管�
 - 结果图支持折线、散点、正负柱状图、对称热图和加权网络；图旁显示学术解释与适用边界。
 - 屏幕和导出共用同一 Qt 绘制路径；支持高分辨率 PNG、无损 SVG、结构化 JSON 和跨记录 CSV。
 - A02 通过 MNE-Python/Matplotlib 从真实 MNE 文件生成多通道 stacked raw、sensor layout、PSD、ERP/ERF 蝶形图与 GFP/RMS、evoked image/joint topomap 或 TFR；EEG、磁强计、梯度计始终分单位展示。兼容矩阵为 `raw_qc=Raw`、`psd=Raw/Epochs`、`evoked=Raw/Epochs/Evoked`、`tfr=Raw/Epochs`。`raw_qc` 直接查看源文件 samples，其余模式才在内存副本上预处理。Raw 分段的 `events_file` 仅接受 `mne.read_events` 可读的 MNE events 文件，留空则使用 `Raw.annotations`；Raw/Epochs 的 `event_id=all` 会显式合并全部可用条件，多条件 Evoked 必须指定精确 condition 名或零基索引；v0.4 不解析任意 TSV/CSV 事件表。
+- A02 v0.5 的“EEG 实验播放器”通过独立 QProcess 载入一个真实 MNE Epoch，按采样率播放 0.25×–4×；实验阶段、最多 12 个空间代表通道的真实 µV 波形和全部 EEG 电极的瞬时头皮电位共用一个游标。支持暂停、单采样点步进、重置和试次切换。`ds003626` 同目录 `events.dat` 只有在行数与 Epoch 数完全一致时才绑定条件、方向和 session；新版 CSV 与数据集发布版的旧 N×4 NumPy-pickle 格式均可读取。
+- 播放器在紧凑窗口中使用显式纵向滚动保留可视化画布与流程区各自的最低可读高度，不允许两个区域因强制压缩而相互覆盖。
+- 头图固定鼻尖朝上。文件没有电极坐标、但通道名兼容 BioSemi 128 时，播放器使用 MNE 标准帽模板并明确标为“非个体数字化坐标”。电极点和额/中央/顶/枕/颞标签只描述头皮采样位置，不能解释为脑区；脑区级展示必须进入 A04 前向/逆向源定位。
 - PySide6 负责项目、参数、任务状态和 artifact 索引。A02 v0.4 当前只输出科学 PNG、自包含 MNE HTML 和 JSON manifest；不会保存派生 FIF/HDF5/CSV/TSV/PDF/SVG。源文件和这些输出留在外部目录，`data.json` 只保存引用、哈希、参数和摘要。
 - 研究级外部任务只登记依赖与状态，不显示虚假的“运行成功”。
 - 本地 JSON 导入/导出；导入前确认并自动保留 `.before-import-时间戳.json`。
@@ -31,7 +34,7 @@ NLabSim（NeuroLab Simulation）是本地 Qt 桌面工作台，用来集中管�
 | ID | 任务 | 当前能力 |
 |---|---|---|
 | A01 | 单通道合成 EEG 节律与噪声 | 内置降阶可运行；幅值投影不是 PSD |
-| A02 | EEG / MEG 多通道质量控制、频谱与诱发响应 | v0.4 MNE worker 可运行；需 `neuro` 可选依赖和真实文件 |
+| A02 | EEG / MEG 多通道质量控制、频谱与诱发响应 | v0.4 MNE worker + v0.5 EEG 实验播放器；需 `neuro` 可选依赖和真实文件 |
 | A03 | 离散脑状态转移降阶预演 | 内置 Markov 状态带、占有率和转移计数；不生成头皮拓扑 |
 | A04 | EEG / MEG 前向模型与逆向源定位 | MNE 外部流程已登记，尚未接入执行 |
 | A05 | 神经反馈一阶闭环预演 | 内置单向非负控制；目标不得低于初值 |
@@ -122,7 +125,7 @@ py -3.11 -m venv .venv
 & .\.venv\Scripts\python.exe -m nlabsim
 ```
 
-要运行 A02 真实 EEG/MEG 分析，改用：
+要运行 A02 真实 EEG/MEG 分析或 EEG 实验播放器，改用：
 
 ```powershell
 & .\.venv\Scripts\python.exe -m pip install -e ".[neuro]"
@@ -137,11 +140,12 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 & .\.venv\Scripts\python.exe scripts\qt_smoke.py
 ```
 
-验证必须覆盖 52 项目录、550 个参数、77 个可视化规格和 208 个静态流程。Qt 冒烟继续验证内置图；A02 另以真实或受跟踪测试 FIF 验证 MNE worker、分类型图形、artifact manifest 和失败不写入语义。
+验证必须覆盖 52 项目录、550 个参数、77 个可视化规格和 208 个静态流程。当前基础套件为 92 项；Qt 冒烟继续验证内置图。A02 另以真实或受跟踪测试 FIF 验证 MNE worker、播放器事件绑定、鼻尖朝上几何、分类型图形、artifact manifest 和失败不写入语义。
 
 ## 数据与安全边界
 
 - 默认数据：`%LOCALAPPDATA%\NLabSim\data.json`。
+- EEG 播放 payload 只存在于当前界面和系统临时目录，后台完成或失败后清理，不写入 `data.json`，也不改写源 FIF/`events.dat`。
 - JSON 保存参数、少量下采样绘图数据、结论、学术分析、流程和来源信息。大型源 `.fif`、`.h5`、`.mat`、NIfTI、声场矩阵、模型权重、视频和缓存继续放在项目目录，只由路径与 SHA-256 引用；A02 v0.4 的新增输出严格限于 PNG、自包含 HTML 和 JSON manifest。
 - 内置模型不用于患者诊断、疗效判断、BBB 是否开放或安全剂量决策。
 - EEG/VEP runner 检查 Nyquist；干涉模型处理同频相位；内置计算设工作量上限，避免极端参数长期冻结 GUI。
@@ -161,5 +165,8 @@ $env:QT_QPA_PLATFORM = 'offscreen'
 - [MNE-Python：Raw 波形、PSD 与传感器布局](https://mne.tools/stable/auto_tutorials/raw/40_visualize_raw.html)
 - [MNE-Python：传感器空间时频分析](https://mne.tools/stable/auto_tutorials/time-freq/20_sensors_time_frequency.html)
 - [MNE-Python：前向模型](https://mne.tools/stable/auto_tutorials/forward/30_forward.html)
+- [OpenNeuro ds003626](https://openneuro.org/datasets/ds003626)
+- [ds003626 官方代码与下载工具](https://github.com/N-Nieto/Inner_Speech_Dataset)
+- [Thinking out loud 数据论文](https://doi.org/10.1038/s41597-022-01147-2)
 
 每个项目的具体公开依据可在 NLabSim 项目详情中打开。

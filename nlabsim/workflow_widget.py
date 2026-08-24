@@ -175,6 +175,11 @@ class WorkflowWidget(QWidget):
     def current_step_id(self) -> str | None:
         return self._current_id
 
+    def select_step(self, step_id: str) -> None:
+        if not isinstance(step_id, str) or step_id not in self._steps_by_id:
+            raise ValueError(f"未知流程步骤：{step_id}")
+        self._select_step(step_id)
+
     def _clear_step_cards(self) -> None:
         for button in self._button_group.buttons():
             self._button_group.removeButton(button)
