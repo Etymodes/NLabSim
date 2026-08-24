@@ -69,6 +69,52 @@ def _assert_export(canvas: PlotCanvas, plot: dict[str, Any], root: Path) -> None
     assert b"<svg" in svg_path.read_bytes().lower()
 
 
+def _eeg_player_payload(source_path: Path) -> dict[str, Any]:
+    return {
+        "schema_version": 1,
+        "dataset_id": "ds003626-smoke",
+        "source": {
+            "path": str(source_path),
+            "object_type": "mne.Epochs",
+            "sfreq_hz": 4.0,
+            "n_epochs": 2,
+            "n_channels": 4,
+            "n_times": 5,
+            "geometry_source": "MNE 测试坐标",
+        },
+        "trial": {
+            "epoch_index": 0,
+            "event_code": 0,
+            "event_label": "内言语 / Inner Speech · 上 / Up",
+            "condition": "内言语 / Inner Speech",
+            "direction": "上 / Up",
+            "session": "1",
+            "events_path": "",
+        },
+        "times_s": [-0.5, -0.25, 0.0, 0.25, 0.5],
+        "channels": [
+            {"name": "Fp1", "x": -0.35, "y": 0.78, "bad": False, "scalp_zone": "左额侧头皮"},
+            {"name": "Fp2", "x": 0.35, "y": 0.78, "bad": False, "scalp_zone": "右额侧头皮"},
+            {"name": "O1", "x": -0.3, "y": -0.78, "bad": False, "scalp_zone": "左枕侧头皮"},
+            {"name": "O2", "x": 0.3, "y": -0.78, "bad": True, "scalp_zone": "右枕侧头皮"},
+        ],
+        "data_uv": [
+            [0.0, 4.0, 0.0, -4.0, 0.0],
+            [0.0, 2.0, 0.0, -2.0, 0.0],
+            [0.0, -3.0, 0.0, 3.0, 0.0],
+            [0.0, -1.0, 0.0, 1.0, 0.0],
+        ],
+        "waveform_indices": [0, 1, 2, 3],
+        "display_scale_uv": 4.0,
+        "phases": [
+            {"id": "concentrate", "label": "集中注视", "start_s": -0.5, "end_s": 0.0},
+            {"id": "cue", "label": "方向提示", "start_s": 0.0, "end_s": 0.5},
+        ],
+        "provenance": ["Qt smoke payload"],
+        "warnings": ["测试坐标，不作脑区解释。"],
+    }
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory() as directory:
         temporary_root = Path(directory).resolve()
@@ -170,9 +216,28 @@ def main() -> None:
             assert window.project_page.workflow.current_step_id() == static_steps[0]["id"]
 
         window.show_project("a02-eeg-state-analysis")
+        window.resize(1280, 720)
         app.processEvents()
         assert window.project_page.meeg_button.isVisible()
         assert not window.project_page.run_button.isVisible()
+        assert window.project_page.tabs.isTabVisible(window.project_page.eeg_player_tab)
+        player = window.project_page.eeg_player
+        assert player.workflow.current_step_id() == "source"
+        player.canvas.set_payload(_eeg_player_payload(source_path))
+        player.canvas.set_index(4)
+        window.project_page.tabs.setCurrentIndex(window.project_page.eeg_player_tab)
+        app.processEvents()
+        assert player.content_scroll.widget() is player.splitter
+        assert player.content_scroll.verticalScrollBar().maximum() > 0
+        assert player.canvas.height() >= player.canvas.minimumHeight()
+        assert player.workflow.height() >= player.workflow.minimumHeight()
+        assert player.canvas.geometry().bottom() < player.workflow.geometry().top()
+        player_preview = player.canvas.grab()
+        player_preview_path = temporary_root / "eeg-player-smoke.png"
+        assert not player_preview.isNull()
+        assert player_preview.save(str(player_preview_path), "PNG")
+        assert player_preview_path.stat().st_size > 8
+        assert player_preview_path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         artifact_panel = window.project_page.visualization
         assert artifact_panel.artifact_record.count() == 1
         assert artifact_panel.artifact_record.currentData() == a02_record["id"]

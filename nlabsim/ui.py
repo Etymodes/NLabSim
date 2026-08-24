@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__
 from .catalog import GROUP_TITLES, project_metadata
+from .eeg_player import EegExperimentPlayer
 from .model import (
     add_record,
     copy_state,
@@ -246,7 +247,7 @@ class AboutDialog(QDialog):
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         description = QLabel(
             "神经工程与生物医学仿真本地工作台\n"
-            "52 项 ABCD 组内任务 · 14 个内置降阶模型 · 真实 M/EEG worker\n\n"
+            "52 项 ABCD 组内任务 · 14 个内置降阶模型 · 真实 M/EEG worker 与 EEG 实验播放器\n\n"
             "ABCD 为组内映射，并非北京理工大学官网正式分组。\n"
             "内置结果用于算法冒烟、参数预演和教学，不用于患者诊断、疗效或安全判断。"
         )
@@ -348,6 +349,8 @@ class ProjectPage(QWidget):
 
         self.visualization = VisualizationPanel()
         self.tabs.addTab(self.visualization, "可视化")
+        self.eeg_player = EegExperimentPlayer()
+        self.eeg_player_tab = self.tabs.addTab(self.eeg_player, "EEG 实验播放器")
         self._project: dict[str, Any] | None = None
 
     def set_project(self, project: dict[str, Any]) -> None:
@@ -377,9 +380,16 @@ class ProjectPage(QWidget):
         else:
             self.evidence.setText("公开依据：未绑定")
         self.run_button.setVisible(bool(metadata.get("runner")))
-        self.meeg_button.setVisible(project["id"] == "a02-eeg-state-analysis")
+        is_meeg_project = project["id"] == "a02-eeg-state-analysis"
+        self.meeg_button.setVisible(is_meeg_project)
+        self.tabs.setTabVisible(self.eeg_player_tab, is_meeg_project)
         specs = metadata.get("parameter_specs", [])
         self.parameters.set_parameters(project["parameters"], specs)
+        mne_file = next(
+            (item["value"] for item in project["parameters"] if item["name"] == "mne_file"),
+            "",
+        )
+        self.eeg_player.set_source_path(mne_file if is_meeg_project else "")
         self.parameter_status.setText(
             f"共 {len(specs)} 项结构化参数；* 为运行时必需。保存允许外部文件路径暂时为空，严格验证会提示。"
         )

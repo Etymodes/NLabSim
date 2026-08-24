@@ -28,6 +28,15 @@ class UiSourceTests(unittest.TestCase):
         self.assertLess(block.index("validate_artifacts"), block.index("self.store.save"))
         self.assertIn("未写入实验记录", block)
 
+    def test_eeg_player_uses_background_worker_and_keeps_brain_region_boundary(self) -> None:
+        player = (ROOT / "nlabsim" / "eeg_player.py").read_text(encoding="utf-8")
+        self.assertIn("QProcess(self)", player)
+        self.assertIn('"nlabsim.eeg_player_worker"', player)
+        self.assertNotIn("import mne", player)
+        self.assertNotIn("import numpy", player)
+        self.assertIn("单个电极不等同于皮层脑区", player)
+        self.assertIn("脑区解释需源定位", player)
+
 
 if __name__ == "__main__":
     unittest.main()
